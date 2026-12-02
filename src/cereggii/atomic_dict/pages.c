@@ -221,11 +221,16 @@ read_entry(AtomicDictEntry *entry_p, AtomicDictEntry *entry)
     entry->flags = atomic_load_explicit((_Atomic(uint8_t) *) &entry_p->flags, memory_order_acquire);
     entry->value = atomic_load_explicit((_Atomic(PyObject *) *) &entry_p->value, memory_order_acquire);
     if (entry->value == NULL) {
-        entry->key = NULL;
-        entry->value = NULL;
-        entry->hash = -1;
-        return;
+        goto empty;
     }
     entry->key = atomic_load_explicit((_Atomic(PyObject *) *) &entry_p->key, memory_order_acquire);
+    if (entry->key == NULL) {
+        goto empty;
+    }
     entry->hash = atomic_load_explicit((_Atomic(Py_hash_t) *) &entry_p->hash, memory_order_acquire);
+    return;
+    empty:
+    entry->key = NULL;
+    entry->value = NULL;
+    entry->hash = -1;
 }

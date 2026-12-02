@@ -31,6 +31,7 @@ delete_(AtomicDictMeta *meta, PyObject *key, Py_hash_t hash, AtomicDictSearchRes
             return;
         }
     }
+    atomic_store_explicit((_Atomic(PyObject *) *) &result->entry_p->key, NULL, memory_order_release);
 
     AtomicDictNode tombstone = {
         .index = 0,

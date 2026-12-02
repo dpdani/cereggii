@@ -4,6 +4,7 @@
 
 #define PY_SSIZE_T_CLEAN
 
+#include <stdatomic.h>
 #include <cereggii/atomic_dict.h>
 #include <cereggii/constants.h>
 #include <cereggii/internal/atomic_dict.h>
@@ -37,8 +38,11 @@ lookup(AtomicDictMeta *meta, PyObject *key, Py_hash_t hash,
                 goto found;
             if (result->entry.hash != hash)
                 continue;
+            if (!_Py_TryIncref(result->entry.key))
+                continue;
 
             int cmp = PyObject_RichCompareBool(result->entry.key, key, Py_EQ);
+            Py_DECREF(result->entry.key);
             if (cmp < 0) {
                 // exception thrown during compare
                 goto error;
@@ -118,11 +122,18 @@ AtomicDict_GetItemOrDefault(AtomicDict *self, PyObject *key, PyObject *default_v
         goto fail;
     if (result.entry_p == NULL) {
         result.entry.value = default_value;
+        Py_XINCREF(default_value);
     }
-    if (result.entry.value == NULL)
-        return NULL;
-    if (!_Py_TryIncref(result.entry.value))
-        goto retry;
+    else {
+        if (result.entry.value == NULL)
+            return NULL;
+        if (!_Py_TryIncref(result.entry.value))
+            goto retry;
+        if (result.entry.value != atomic_load_explicit((_Atomic(void *) *) &result.entry_p->value, memory_order_relaxed)) {
+            Py_DECREF(result.entry.value);
+            goto retry;
+        }
+    }
 
     return result.entry.value;
     fail:
