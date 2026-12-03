@@ -309,34 +309,51 @@ AtomicDict_CompareAndSet(AtomicDict *self, PyObject *key, PyObject *expected, Py
     return NULL;
 }
 
+static PyObject *
+compare_and_set_callable(AtomicDict *self, PyObject *args, PyObject *kwargs, PyObject **key, PyObject **expected, PyObject **desired)
+{
+    *key = NULL;
+    *expected = NULL;
+    *desired = NULL;
+    char *kw_list[] = {"key", "expected", "desired", NULL};
+    if (!PyArg_ParseTupleAndKeywords(args, kwargs, "OOO", kw_list, key, expected, desired))
+        return NULL;
+    return AtomicDict_CompareAndSet(self, *key, *expected, *desired);
+}
+
 PyObject *
 AtomicDict_CompareAndSet_callable(AtomicDict *self, PyObject *args, PyObject *kwargs)
 {
-    PyObject *key = NULL;
-    PyObject *expected = NULL;
-    PyObject *desired = NULL;
-
-    char *kw_list[] = {"key", "expected", "desired", NULL};
-    if (!PyArg_ParseTupleAndKeywords(args, kwargs, "OOO", kw_list, &key, &expected, &desired))
-        goto fail;
-
-    PyObject *ret = AtomicDict_CompareAndSet(self, key, expected, desired);
+    PyObject *key, *expected, *desired;
+    PyObject *ret = compare_and_set_callable(self, args, kwargs, &key, &expected, &desired);
     if (ret == NULL)
-        goto fail;
+        return NULL;
     if (ret == EXPECTATION_FAILED) {
+        Py_DECREF(EXPECTATION_FAILED);
+        Py_RETURN_FALSE;
+    }
+    Py_DECREF(ret);
+    Py_RETURN_TRUE;
+}
+
+PyObject *
+AtomicDict_CompareAndSetOrRaise_callable(AtomicDict *self, PyObject *args, PyObject *kwargs)
+{
+    PyObject *key, *expected, *desired;
+    PyObject *ret = compare_and_set_callable(self, args, kwargs, &key, &expected, &desired);
+    if (ret == NULL)
+        return NULL;
+    if (ret == EXPECTATION_FAILED) {
+        Py_DECREF(EXPECTATION_FAILED);
         PyObject *error = PyUnicode_FromFormat("self[%R] != %R", key, expected);
-        Py_DECREF(ret);
         if (error == NULL)
-            goto fail;
+            return NULL;
         PyErr_SetObject(Cereggii_ExpectationFailed, error);
         Py_DECREF(error);
-        goto fail;
+        return NULL;
     }
     Py_DECREF(ret);
     Py_RETURN_NONE;
-
-    fail:
-    return NULL;
 }
 
 int

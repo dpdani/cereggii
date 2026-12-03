@@ -7,6 +7,7 @@
             - __delitem__
             - get
             - compare_and_set
+            - compare_and_set_or_raise
             - reduce
             - reduce_sum
             - reduce_and

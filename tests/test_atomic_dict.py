@@ -413,11 +413,8 @@ def test_readers_and_cas_writers_during_repeated_growth():
         for _ in range(increments):
             while True:
                 current = d["counter"]
-                try:
-                    d.compare_and_set("counter", current, current + 1)
+                if d.compare_and_set("counter", current, current + 1):
                     break
-                except cereggii.ExpectationFailed:
-                    pass
 
     @TestingThreadSet.repeat(1)
     def grower():
@@ -642,17 +639,24 @@ def test_compare_and_set():
             "foo": None,
         }
     )
-    d.compare_and_set(key="spam", expected=0, desired=100)
+    assert d.compare_and_set(key="spam", expected=0, desired=100) is True
     assert d["spam"] == 100
-    with pytest.raises(cereggii.ExpectationFailed):
-        d.compare_and_set(key="foo", expected=100, desired=0)
+    assert d.compare_and_set(key="foo", expected=100, desired=0) is False
     assert d["foo"] is None
-    d.compare_and_set(key="witch", expected=cereggii.NOT_FOUND, desired="duck")
+    assert d.compare_and_set(key="witch", expected=cereggii.NOT_FOUND, desired="duck") is True
     assert d["witch"] == "duck"
-    d.compare_and_set(key="foo", expected=cereggii.ANY, desired=0)
+    assert d.compare_and_set(key="foo", expected=cereggii.ANY, desired=0) is True
     assert d["foo"] == 0
-    d.compare_and_set(key="bar", expected=cereggii.ANY, desired="baz")
+    assert d.compare_and_set(key="bar", expected=cereggii.ANY, desired="baz") is True
     assert d["bar"] == "baz"
+
+
+def test_compare_and_set_or_raise():
+    d = AtomicDict({"key": 1})
+    assert d.compare_and_set_or_raise(key="key", expected=1, desired=2) is None
+    with pytest.raises(cereggii.ExpectationFailed):
+        d.compare_and_set_or_raise("key", 1, 3)
+    assert d["key"] == 2
 
 
 def test_batch_getitem():
