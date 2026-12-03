@@ -228,3 +228,11 @@ def test_concurrent_self_add():
 
     workers.start_and_join()
     assert number == 2**total_iterations
+
+
+def test_compare_and_set_or_raise():
+    number = AtomicNumber(Decimal("1.25"))
+    assert number.compare_and_set_or_raise(Fraction(5, 4), 7) is None
+    with pytest.raises(cereggii.ExpectationFailed):
+        number.compare_and_set_or_raise(6, 0)
+    assert number.get() == 7

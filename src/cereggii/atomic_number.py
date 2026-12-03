@@ -3,6 +3,7 @@ import operator
 from typing import Any
 
 from .atomic_ref import AtomicRef
+from .constants import ExpectationFailed
 
 
 class AtomicNumber(AtomicRef):
@@ -93,6 +94,16 @@ class AtomicNumber(AtomicRef):
                 return False
             if super().compare_and_set(current, desired):
                 return True
+
+    def compare_and_set_or_raise(self, expected, desired) -> None:
+        """
+        Like [`compare_and_set`][cereggii.atomic_number.AtomicNumber.compare_and_set],
+        but returns `None` on success, and raises `ExpectationFailed` otherwise.
+        """
+        result = self.compare_and_set(expected, desired)
+        if not result:
+            raise ExpectationFailed(f"self.get() != {expected}")
+        return None
 
     def get_and_update(self, update):
         """

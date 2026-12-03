@@ -484,3 +484,13 @@ def test_reflected_bin_ops():
 def test_issue_76():
     # see https://github.com/dpdani/cereggii/issues/76
     assert AtomicInt64() + AtomicInt64() == 0
+
+
+def test_compare_and_set_or_raise():
+    number = AtomicInt64(1000)
+    assert number.compare_and_set_or_raise(expected=1000, desired=42) is None
+    with raises(cereggii.ExpectationFailed):
+        number.compare_and_set_or_raise(1000, 7)
+    with raises(OverflowError):
+        number.compare_and_set_or_raise(42, 2**63)
+    assert number.get() == 42

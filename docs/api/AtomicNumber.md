@@ -1,6 +1,7 @@
 ::: cereggii.atomic_number.AtomicNumber
     options:
         inherited_members:
+            - compare_and_set_or_raise
             - get
             - set
             - get_and_set
@@ -8,6 +9,7 @@
         members:
             - __init__
             - compare_and_set
+            - compare_and_set_or_raise
             - get
             - set
             - get_and_set

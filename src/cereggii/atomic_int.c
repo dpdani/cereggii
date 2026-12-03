@@ -4,6 +4,7 @@
 
 #include <stdatomic.h>
 #include <cereggii/atomic_int.h>
+#include <cereggii/constants.h>
 #include <cereggii/thread_handle.h>
 #include <cereggii/internal/atomic_int.h>
 #include <cereggii/vendor/pythoncapi_compat/pythoncapi_compat.h>
@@ -216,29 +217,58 @@ AtomicInt64_CompareAndSet(AtomicInt64 *self, int64_t expected, int64_t desired)
     return atomic_compare_exchange_strong_explicit((_Atomic(int64_t) *) &self->integer, &expected, desired, memory_order_acq_rel, memory_order_acquire);
 }
 
-PyObject *
-AtomicInt64_CompareAndSet_callable(AtomicInt64 *self, PyObject *args, PyObject *kwargs)
+static int
+compare_and_set_callable(AtomicInt64 *self, PyObject *args, PyObject *kwargs, PyObject **py_expected, PyObject **py_desired)
 {
-    PyObject *py_expected;
-    PyObject *py_desired;
+    *py_expected = NULL;
+    *py_desired = NULL;
     int64_t expected;
     int64_t desired;
 
     char *kw_list[] = {"expected", "desired", NULL};
 
-    if (!PyArg_ParseTupleAndKeywords(args, kwargs, "OO", kw_list, &py_expected, &py_desired)) {
-        return NULL;
+    if (!PyArg_ParseTupleAndKeywords(args, kwargs, "OO", kw_list, py_expected, py_desired)) {
+        return -1;
     }
 
-    if (!AtomicInt64_ConvertToCLongOrSetException(py_expected, &expected)
-        || !AtomicInt64_ConvertToCLongOrSetException(py_desired, &desired))
-        return NULL;
+    if (!AtomicInt64_ConvertToCLongOrSetException(*py_expected, &expected)
+        || !AtomicInt64_ConvertToCLongOrSetException(*py_desired, &desired))
+        return -1;
 
-    if (AtomicInt64_CompareAndSet(self, expected, desired)) {
-        Py_RETURN_TRUE;
-    } else {
+    return AtomicInt64_CompareAndSet(self, expected, desired);
+}
+
+PyObject *
+AtomicInt64_CompareAndSet_callable(AtomicInt64 *self, PyObject *args, PyObject *kwargs)
+{
+    PyObject *py_expected, *py_desired;
+    int result = compare_and_set_callable(self, args, kwargs, &py_expected, &py_desired);
+    if (result < 0) {
+        return NULL;
+    }
+    if (result == 0) {
         Py_RETURN_FALSE;
     }
+    Py_RETURN_TRUE;
+}
+
+PyObject *
+AtomicInt64_CompareAndSetOrRaise_callable(AtomicInt64 *self, PyObject *args, PyObject *kwargs)
+{
+    PyObject *py_expected, *py_desired;
+    int result = compare_and_set_callable(self, args, kwargs, &py_expected, &py_desired);
+    if (result < 0) {
+        return NULL;
+    }
+    if (result == 0) {
+        PyObject *error = PyUnicode_FromFormat("self.get() != %R", py_expected);
+        if (error == NULL)
+            return NULL;
+        PyErr_SetObject(Cereggii_ExpectationFailed, error);
+        Py_DECREF(error);
+        return NULL;
+    }
+    Py_RETURN_NONE;
 }
 
 int64_t

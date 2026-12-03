@@ -24,6 +24,8 @@ int AtomicRef_CompareAndSet(AtomicRef *self, PyObject *expected, PyObject *desir
 
 PyObject *AtomicRef_CompareAndSet_callable(AtomicRef *self, PyObject *args, PyObject *kwargs);
 
+PyObject *AtomicRef_CompareAndSetOrRaise_callable(AtomicRef *self, PyObject *args, PyObject *kwargs);
+
 PyObject *AtomicRef_GetAndSet(AtomicRef *self, PyObject *desired);
 
 PyObject *AtomicRef_GetHandle(AtomicRef *self);

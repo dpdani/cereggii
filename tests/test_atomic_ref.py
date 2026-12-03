@@ -2,6 +2,8 @@
 #
 # SPDX-License-Identifier: Apache-2.0
 
+import pytest
+
 import cereggii
 from cereggii import AtomicRef
 
@@ -127,3 +129,13 @@ def test_subclass():
     assert ref.get() is value
     assert ref.compare_and_set(value, 42)
     assert ref.get_and_set(None) == 42
+
+
+def test_compare_and_set_or_raise():
+    current = []
+    ref = AtomicRef(current)
+    with pytest.raises(cereggii.ExpectationFailed):
+        ref.compare_and_set_or_raise([], None)
+    assert ref.get() is current
+    assert ref.compare_and_set_or_raise(expected=current, desired=None) is None
+    assert ref.get() is None

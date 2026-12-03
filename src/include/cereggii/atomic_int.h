@@ -31,6 +31,8 @@ int AtomicInt64_CompareAndSet(AtomicInt64 *self, int64_t expected, int64_t desir
 
 PyObject *AtomicInt64_CompareAndSet_callable(AtomicInt64 *self, PyObject *args, PyObject *kwargs);
 
+PyObject *AtomicInt64_CompareAndSetOrRaise_callable(AtomicInt64 *self, PyObject *args, PyObject *kwargs);
+
 int64_t AtomicInt64_GetAndSet(AtomicInt64 *self, int64_t desired);
 
 PyObject *AtomicInt64_GetAndSet_callable(AtomicInt64 *self, PyObject *args, PyObject *kwargs);
