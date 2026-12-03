@@ -7,7 +7,7 @@ from typing import Generic, Type, TypeVar
 
 from . import AtomicDict
 from ..atomic_event import AtomicEvent
-from ..constants import ExpectationFailed, NOT_FOUND
+from ..constants import NOT_FOUND
 
 _reserved = object()
 _raised = object()
@@ -102,9 +102,7 @@ class AtomicCache(Generic[K, V]):
 
     def _do_fill(self, key: K, current: _CacheEntry | NOT_FOUND) -> _CacheEntry:
         reservation = _CacheEntry(ready=AtomicEvent(), value=_reserved)
-        try:
-            self._cache.compare_and_set(key, expected=current, desired=reservation)
-        except ExpectationFailed:
+        if not self._cache.compare_and_set(key, expected=current, desired=reservation):
             entry = self._cache.get(key, default=NOT_FOUND)
             assert entry is not NOT_FOUND
             return entry
@@ -121,7 +119,7 @@ class AtomicCache(Generic[K, V]):
             expires = now + self._ttl
         entry = _CacheEntry(ready=AtomicEvent(), value=value, exception=exception, expires=expires)
         entry.ready.set()
-        self._cache.compare_and_set(key, expected=reservation, desired=entry)
+        self._cache.compare_and_set_or_raise(key, expected=reservation, desired=entry)
         # this CAS must not fail
         reservation.ready.set()
         return entry
@@ -220,12 +218,7 @@ class AtomicCache(Generic[K, V]):
                 # being filled right now, wait for it to finish
                 entry.ready.wait()
                 continue
-            try:
-                self._cache.compare_and_set(key, expected=entry, desired=_tombstone)
-            except ExpectationFailed:
-                continue
-            else:
-                # CAS succeeded
+            if self._cache.compare_and_set(key, expected=entry, desired=_tombstone):
                 return
 
     @classmethod

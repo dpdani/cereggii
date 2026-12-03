@@ -55,6 +55,8 @@ PyObject *AtomicDict_CompareAndSet(AtomicDict *self, PyObject *key, PyObject *ex
 
 PyObject *AtomicDict_CompareAndSet_callable(AtomicDict *self, PyObject *args, PyObject *kwargs);
 
+PyObject *AtomicDict_CompareAndSetOrRaise_callable(AtomicDict *self, PyObject *args, PyObject *kwargs);
+
 int AtomicDict_Reduce(AtomicDict *self, PyObject *iterable, PyObject *aggregate);
 
 PyObject *AtomicDict_Reduce_callable(AtomicDict *self, PyObject *args, PyObject *kwargs);

@@ -145,6 +145,7 @@ static PyMethodDef AtomicDict_methods[] = {
     {"approx_len",        (PyCFunction) AtomicDict_ApproxLen,               METH_NOARGS, NULL},
     {"fast_iter",         (PyCFunction) AtomicDict_FastIter,                METH_VARARGS | METH_KEYWORDS, NULL},
     {"compare_and_set",   (PyCFunction) AtomicDict_CompareAndSet_callable,  METH_VARARGS | METH_KEYWORDS, NULL},
+    {"compare_and_set_or_raise", (PyCFunction) AtomicDict_CompareAndSetOrRaise_callable, METH_VARARGS | METH_KEYWORDS, NULL},
     {"batch_getitem",     (PyCFunction) AtomicDict_BatchGetItem,            METH_VARARGS | METH_KEYWORDS, NULL},
     {"reduce",            (PyCFunction) AtomicDict_Reduce_callable,         METH_VARARGS | METH_KEYWORDS, NULL},
     {"reduce_sum",        (PyCFunction) AtomicDict_ReduceSum_callable,      METH_VARARGS | METH_KEYWORDS, NULL},

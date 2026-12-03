@@ -268,12 +268,12 @@ class AtomicDict[Key, Value]:
     #     :returns: None
     #     """
     # def values(self) -> Iterable[Value]: ...
-    def compare_and_set(self, key: Key, expected: Value, desired: Value) -> None:
+    def compare_and_set(self, key: Key, expected: Value, desired: Value) -> bool:
         """
         Atomically read the value associated with `key`:
 
-         - if it is `expected`, then replace it with `desired`
-         - else, don't change it and raise `ExpectationFailed`.
+         - if it is `expected`, then replace it with `desired` and return `True`
+         - else, don't change it and return `False`.
 
         !!! tip
 
@@ -300,22 +300,38 @@ class AtomicDict[Key, Value]:
             Correctly incrementing the value associated with `key`, coping with concurrent mutations:
 
             ```python
-            done = False
-            while not done:
-                expected = my_atomic_dict.get(key, default=0)
-                try:
-                    my_atomic_dict.compare_and_set(key, expected, desired=expected + 1)
-                except cereggii.ExpectationFailed:
+            while True:
+                expected = my_atomic_dict.get(key, default=cereggii.NOT_FOUND)
+                if expected is cereggii.NOT_FOUND:
+                    desired = 1
+                else:
+                    desired = expected + 1
+                if my_atomic_dict.compare_and_set(key, expected, desired):
+                    break
+                else:
                     # d[key] was concurrently mutated: retry
                     pass
-                else:
-                    done = True
             ```
 
-            The [`reduce_count`][cereggii._cereggii.AtomicDict.reduce_count] method removes a lot of boilerplate.
+            The [`reduce_count`][cereggii._cereggii.AtomicDict.reduce_count]
+            method removes a lot of boilerplate.
 
+        !!! info "Changed in version 1.1.0"
+
+            Now returns `True` on success, and `False` otherwise. Previously, it
+            returned `None` on success, and raised `ExpectationFailed`
+            otherwise. To keep the previous behaviour, use
+            [`compare_and_set_or_raise`][cereggii._cereggii.AtomicDict.compare_and_set_or_raise].
+        """
+
+    def compare_and_set_or_raise(self, key: Key, expected: Value, desired: Value) -> None:
+        """
+        Like [`compare_and_set`][cereggii._cereggii.AtomicDict.compare_and_set],
+        but returns `None` on success, and raises `ExpectationFailed` otherwise.
 
         :raises ExpectationFailed: If the found value was not `expected`.
+
+        !!! info "Added in version 1.1.0"
         """
 
     def len_bounds(self) -> tuple[int, int]:
