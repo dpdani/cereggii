@@ -42,6 +42,8 @@ class AtomicNumber(AtomicRef):
 
         When the same object occurs on both sides (e.g. `AtomicNumber(a) + AtomicNumber(a)`),
         that operation reuses one read of its value.
+
+    !!! info "Added in version 1.1.0"
     """
 
     def __init__(self, initial_value: Any = 0):
