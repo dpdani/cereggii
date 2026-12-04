@@ -207,3 +207,13 @@ def test_reset_or_raise_concurrent():
 
     assert sorted([result_0.result, result_1.result]) == [False, True]
     assert b.get() is False
+
+
+def test_compare_and_set_or_raise():
+    flag = AtomicBool(False)
+    with pytest.raises(TypeError):
+        flag.compare_and_set_or_raise(False, 1)
+    assert flag.compare_and_set_or_raise(False, True) is None
+    with pytest.raises(ExpectationFailed):
+        flag.compare_and_set_or_raise(False, False)
+    assert flag.get() is True

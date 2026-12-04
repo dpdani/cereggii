@@ -852,6 +852,14 @@ class AtomicRef[T]:
           - else, don't change it and return `False`.
         """
 
+    def compare_and_set_or_raise(self, expected: T, desired: T) -> None:
+        """
+        Like [`compare_and_set`][cereggii._cereggii.AtomicRef.compare_and_set],
+        but returns `None` on success, and raises `ExpectationFailed` otherwise.
+
+        !!! info "Added in version 1.1.0"
+        """
+
     def get(self) -> T:
         """
         Atomically read the current value of this `AtomicRef`.
@@ -942,6 +950,14 @@ class AtomicInt64(int):
 
           - if it is `expected`, then replace it with `desired` and return `True`
           - else, don't change it and return `False`.
+        """
+
+    def compare_and_set_or_raise(self, expected: int, desired: int) -> None:
+        """
+        Like [`compare_and_set`][cereggii._cereggii.AtomicInt64.compare_and_set],
+        but returns `None` on success, and raises `ExpectationFailed` otherwise.
+
+        !!! info "Added in version 1.1.0"
         """
 
     def get(self) -> int:

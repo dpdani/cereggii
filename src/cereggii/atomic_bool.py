@@ -2,6 +2,13 @@ from .atomic_ref import AtomicRef
 from .constants import ExpectationFailed
 
 
+def _check_cas_args(expected: bool, desired: bool):
+    if type(expected) is not bool:
+        raise TypeError(f"{expected=!r} must be a bool")
+    if type(desired) is not bool:
+        raise TypeError(f"{desired=!r} must be a bool")
+
+
 class AtomicBool(AtomicRef):
     """
     A thread-safe boolean value.
@@ -47,11 +54,18 @@ class AtomicBool(AtomicRef):
 
         :raises TypeError: If expected or desired is not a bool.
         """
-        if type(expected) is not bool:
-            raise TypeError(f"{expected=!r} must be a bool")
-        if type(desired) is not bool:
-            raise TypeError(f"{desired=!r} must be a bool")
+        _check_cas_args(expected, desired)
         return super().compare_and_set(expected, desired)
+
+    def compare_and_set_or_raise(self, expected: bool, desired: bool) -> None:
+        """
+        Like [`compare_and_set`][cereggii.atomic_bool.AtomicBool.compare_and_set],
+        but returns `None` on success, and raises `ExpectationFailed` otherwise.
+
+        !!! info "Added in version 1.1.0"
+        """
+        _check_cas_args(expected, desired)
+        return super().compare_and_set_or_raise(expected, desired)
 
     def get_and_set(self, desired: bool) -> bool:
         """

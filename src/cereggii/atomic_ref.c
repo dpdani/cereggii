@@ -4,6 +4,7 @@
 
 #include <stdatomic.h>
 #include <cereggii/atomic_ref.h>
+#include <cereggii/constants.h>
 #include <cereggii/thread_handle.h>
 #include <cereggii/internal/py_core.h>
 
@@ -122,23 +123,49 @@ AtomicRef_CompareAndSet(AtomicRef *self, PyObject *expected, PyObject *desired)
     }
 }
 
-PyObject *
-AtomicRef_CompareAndSet_callable(AtomicRef *self, PyObject *args, PyObject *kwargs)
+static int
+compare_and_set_callable(AtomicRef *self, PyObject *args, PyObject *kwargs, PyObject **expected, PyObject **desired)
 {
-    PyObject *expected = NULL;
-    PyObject *desired = NULL;
+    *expected = NULL;
+    *desired = NULL;
 
     char *kw_list[] = {"expected", "desired", NULL};
 
-    if (!PyArg_ParseTupleAndKeywords(args, kwargs, "OO", kw_list, &expected, &desired)) {
-        return NULL;
+    if (!PyArg_ParseTupleAndKeywords(args, kwargs, "OO", kw_list, expected, desired)) {
+        return -1;
     }
+    return AtomicRef_CompareAndSet(self, *expected, *desired);
+}
 
-    if (AtomicRef_CompareAndSet(self, expected, desired)) {
-        Py_RETURN_TRUE;
-    } else {
+PyObject *
+AtomicRef_CompareAndSet_callable(AtomicRef *self, PyObject *args, PyObject *kwargs)
+{
+    PyObject *expected, *desired;
+    int result = compare_and_set_callable(self, args, kwargs, &expected, &desired);
+    if (result < 0)
+        return NULL;
+    if (result == 0) {
         Py_RETURN_FALSE;
     }
+    Py_RETURN_TRUE;
+}
+
+PyObject *
+AtomicRef_CompareAndSetOrRaise_callable(AtomicRef *self, PyObject *args, PyObject *kwargs)
+{
+    PyObject *expected, *desired;
+    int result = compare_and_set_callable(self, args, kwargs, &expected, &desired);
+    if (result < 0)
+        return NULL;
+    if (result == 0) {
+        PyObject *error = PyUnicode_FromFormat("self.get() != %R", expected);
+        if (error == NULL)
+            return NULL;
+        PyErr_SetObject(Cereggii_ExpectationFailed, error);
+        Py_DECREF(error);
+        return NULL;
+    }
+    Py_RETURN_NONE;
 }
 
 PyObject *
