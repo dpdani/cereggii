@@ -418,6 +418,9 @@ PyInit__cereggii(void)
     if (EXPECTATION_FAILED == NULL)
         return NULL;
 
+    if (AtomicInt64_InitBounds() < 0)
+        return NULL;
+
     m = PyModule_Create(&cereggii_module);
     if (m == NULL)
         return NULL;

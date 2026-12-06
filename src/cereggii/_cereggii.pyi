@@ -902,8 +902,10 @@ class AtomicInt64(int):
 
     !!! warning
 
-        AtomicInt64 is bound to 64-bit signed integers: each of its methods may
-        raise `OverflowError`.
+        AtomicInt64 is bound to 64-bit signed integers, from
+        [`MIN_VALUE`][cereggii._cereggii.AtomicInt64.MIN_VALUE] to
+        [`MAX_VALUE`][cereggii._cereggii.AtomicInt64.MAX_VALUE]: each of its
+        methods may raise `OverflowError`.
 
     `AtomicInt64` borrows part of its API from Java's `AtomicInteger`, so that it
     should feel familiar to use, if you're coming to Python from Java.
@@ -941,6 +943,20 @@ class AtomicInt64(int):
 
         You can of course call [`get`][cereggii._cereggii.AtomicInt64.get] on `AtomicInt64` and then call the desired
         method on the standard `int` object.
+    """
+
+    MIN_VALUE: int
+    """
+    Minimum value that can be stored in an `AtomicInt64` (`-(2**63)`).
+
+    !!! info "Added in version 1.1.0"
+    """
+
+    MAX_VALUE: int
+    """
+    Maximum value that can be stored in an `AtomicInt64` (`(2**63) - 1`).
+
+    !!! info "Added in version 1.1.0"
     """
 
     def __init__(self, initial_value: int = 0): ...
