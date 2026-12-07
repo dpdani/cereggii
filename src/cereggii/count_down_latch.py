@@ -1,5 +1,6 @@
 from .atomic_event import AtomicEvent
 from .atomic_int import AtomicInt64
+from .atomic_number import AtomicNumber
 
 
 class CountDownLatch:
@@ -28,6 +29,10 @@ class CountDownLatch:
         If the initial count is set to zero, all calls to
         [`wait()`][cereggii.CountDownLatch.wait] return immediately.
 
+        Counts that fit in an [`AtomicInt64`][cereggii._cereggii.AtomicInt64]
+        are stored in one. Larger counts are stored in an
+        [`AtomicNumber`][cereggii.atomic_number.AtomicNumber].
+
         :param count: The number of times
             [`decrement()`][cereggii.CountDownLatch.decrement] or
             [`decrement_and_get()`][cereggii.CountDownLatch.decrement_and_get]
@@ -36,12 +41,21 @@ class CountDownLatch:
             Must be a non-negative integer.
 
         :raises ValueError: If the count is less than 0.
+
+        !!! info "Changed in version 1.1.0"
+
+            Counts above [`AtomicInt64.MAX_VALUE`][cereggii._cereggii.AtomicInt64.MAX_VALUE]
+            used to raise `OverflowError`. They are now stored in an
+            [`AtomicNumber`][cereggii.atomic_number.AtomicNumber].
         """
         if count < 0:
             raise ValueError("count must be >= 0")
 
         super().__init__()
-        self._count = AtomicInt64(count)
+        if count > AtomicInt64.MAX_VALUE:
+            self._count = AtomicNumber(count)
+        else:
+            self._count = AtomicInt64(count)
         self._reached_zero = AtomicEvent()
         if count == 0:
             self._reached_zero.set()

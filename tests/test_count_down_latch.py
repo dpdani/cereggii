@@ -2,7 +2,7 @@ import threading
 import time
 
 import pytest
-from cereggii import CountDownLatch
+from cereggii import AtomicInt64, AtomicNumber, CountDownLatch
 
 from .utils import TestingThreadSet
 
@@ -16,6 +16,22 @@ def test_init():
     assert latch.get() == 0
     with pytest.raises(ValueError, match="count must be >= 0"):
         CountDownLatch(-1)
+
+
+def test_count_uses_atomic_int64_when_it_fits():
+    assert isinstance(CountDownLatch(0)._count, AtomicInt64)
+    assert isinstance(CountDownLatch(1)._count, AtomicInt64)
+    latch = CountDownLatch(AtomicInt64.MAX_VALUE)
+    assert isinstance(latch._count, AtomicInt64)
+    assert latch.decrement_and_get() == AtomicInt64.MAX_VALUE - 1
+
+
+def test_count_uses_atomic_number_above_atomic_int64_max():
+    initial_count = AtomicInt64.MAX_VALUE + 10
+    latch = CountDownLatch(initial_count)
+    assert isinstance(latch._count, AtomicNumber)
+    assert latch.decrement_and_get() == initial_count - 1
+    assert latch.get() == initial_count - 1
 
 
 def test_decrement_reduces_count():
