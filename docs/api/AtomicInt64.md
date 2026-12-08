@@ -1,6 +1,8 @@
 ::: cereggii._cereggii.AtomicInt64
     options:
         members:
+            - MIN_VALUE
+            - MAX_VALUE
             - __init__
             - compare_and_set
             - compare_and_set_or_raise

@@ -139,6 +139,35 @@ AtomicInt64_DivOrSetException(int64_t current, int64_t to_div, int64_t *result)
 }
 
 int
+AtomicInt64_InitBounds(void)
+{
+    PyObject *min_value = NULL;
+    PyObject *max_value = NULL;
+
+    min_value = PyLong_FromInt64(INT64_MIN);
+    if (min_value == NULL)
+        goto fail;
+
+    max_value = PyLong_FromInt64(INT64_MAX);
+    if (max_value == NULL)
+        goto fail;
+
+    if (PyDict_SetItemString(AtomicInt64_Type.tp_dict, "MIN_VALUE", min_value) < 0)
+        goto fail;
+    if (PyDict_SetItemString(AtomicInt64_Type.tp_dict, "MAX_VALUE", max_value) < 0)
+        goto fail;
+
+    Py_DECREF(min_value);
+    Py_DECREF(max_value);
+    return 0;
+
+    fail:
+    Py_XDECREF(min_value);
+    Py_XDECREF(max_value);
+    return -1;
+}
+
+int
 AtomicInt64_init(AtomicInt64 *self, PyObject *args, PyObject *kwargs)
 {
     PyObject *py_integer = NULL;

@@ -179,6 +179,8 @@ PyObject *AtomicInt64_Real_Set(AtomicInt64 *self, PyObject *value, void *closure
 
 PyObject *AtomicInt64_new(PyTypeObject *type, PyObject *args, PyObject *kwargs);
 
+int AtomicInt64_InitBounds(void);
+
 int AtomicInt64_init(AtomicInt64 *self, PyObject *args, PyObject *kwargs);
 
 void AtomicInt64_dealloc(AtomicInt64 *self);

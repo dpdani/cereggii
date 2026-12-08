@@ -20,6 +20,22 @@ def test_init():
         AtomicInt64(2**63)
 
 
+def test_bounds():
+    assert AtomicInt64.MIN_VALUE < AtomicInt64.MAX_VALUE
+    assert type(AtomicInt64.MIN_VALUE) == int  # noqa: E721
+    assert type(AtomicInt64.MAX_VALUE) == int  # noqa: E721
+
+    lowest = AtomicInt64(AtomicInt64.MIN_VALUE)
+    highest = AtomicInt64(AtomicInt64.MAX_VALUE)
+    assert lowest.get() == AtomicInt64.MIN_VALUE
+    assert highest.get() == AtomicInt64.MAX_VALUE
+
+    with raises(OverflowError):
+        AtomicInt64(AtomicInt64.MIN_VALUE - 1)
+    with raises(OverflowError):
+        AtomicInt64(AtomicInt64.MAX_VALUE + 1)
+
+
 def test_set():
     i = AtomicInt64()
     i.set(200)
