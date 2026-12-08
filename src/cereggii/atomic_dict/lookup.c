@@ -40,6 +40,10 @@ lookup(AtomicDictMeta *meta, PyObject *key, Py_hash_t hash,
                 continue;
             if (!_Py_TryIncref(result->entry.key))
                 continue;
+            if (atomic_load_explicit((_Atomic(PyObject *) *) &result->entry_p->key, memory_order_relaxed) == NULL) {
+                Py_DECREF(result->entry.key);
+                continue;
+            }
 
             int cmp = PyObject_RichCompareBool(result->entry.key, key, Py_EQ);
             Py_DECREF(result->entry.key);

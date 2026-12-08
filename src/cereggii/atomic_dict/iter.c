@@ -70,7 +70,7 @@ PyObject *AtomicDictFastIterator_GetIter(AtomicDictFastIterator *self)
 PyObject *
 AtomicDictFastIterator_Next(AtomicDictFastIterator *self)
 {
-    AtomicDictEntry *entry_p, entry = {
+    AtomicDictEntry *entry_p = NULL, entry = {
         .value = NULL,
     };
 
@@ -104,6 +104,13 @@ AtomicDictFastIterator_Next(AtomicDictFastIterator *self)
     }
     if (entry.value == NULL || !_Py_TryIncref(entry.value)) {
         Py_DECREF(entry.key);
+        goto concurrent_usage_detected;
+    }
+    assert(entry_p != NULL);
+    if (atomic_load_explicit((_Atomic(PyObject *) *) &entry_p->key, memory_order_relaxed) == NULL
+        || atomic_load_explicit((_Atomic(PyObject *) *) &entry_p->value, memory_order_relaxed) != entry.value) {
+        Py_DECREF(entry.key);
+        Py_DECREF(entry.value);
         goto concurrent_usage_detected;
     }
     return Py_BuildValue("(NN)", entry.key, entry.value);
