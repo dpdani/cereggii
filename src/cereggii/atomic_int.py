@@ -12,7 +12,7 @@ except ImportError as exc:  # building sdist (without compiled modules)
         def __init__(self):
             print("dummy")
 
-    AtomicInt64 = _DummyAtomicInt64 # see https://github.com/dpdani/cereggii/issues/194
+    AtomicInt64 = _DummyAtomicInt64  # see https://github.com/dpdani/cereggii/issues/194
     warnings.warn(str(exc), stacklevel=1)  # "UserWarning: No module named 'cereggii'" is expected during sdist build
 
 else:
