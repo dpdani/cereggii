@@ -17,7 +17,7 @@ def test_init():
     with pytest.raises(ValueError, match="count must be >= 0"):
         CountDownLatch(-1)
 
-def test_count_uses_atomic_number_above_atomic_int64_max():
+def test_doesnt_raise_overflow_above_atomic_int64_max():
     initial_count = AtomicInt64.MAX_VALUE + 10
     latch = CountDownLatch(initial_count)
     assert isinstance(latch._count, AtomicNumber)
