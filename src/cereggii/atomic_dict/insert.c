@@ -27,7 +27,7 @@ expected_update_entry(AtomicDictMeta *meta, uint64_t entry_ix,
         return 0;
 
     if (entry.key != key) {
-        if (!_Py_TryIncref(entry_p->key))
+        if (!_Py_TryIncref(entry.key))
             return 0;
         if (atomic_load_explicit((_Atomic(PyObject *) *) &entry_p->key, memory_order_relaxed) == NULL) {
             Py_DECREF(entry.key);
