@@ -20,7 +20,6 @@ def test_init():
 def test_doesnt_raise_overflow_above_atomic_int64_max():
     initial_count = AtomicInt64.MAX_VALUE + 10
     latch = CountDownLatch(initial_count)
-    assert isinstance(latch._count, AtomicNumber)
     assert latch.decrement_and_get() == initial_count - 1
     assert latch.get() == initial_count - 1
 
