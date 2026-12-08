@@ -900,17 +900,17 @@ class AtomicRef[T]:
 class AtomicInt64(int):
     """An `int` that may be updated atomically.
 
+    `AtomicInt64` borrows part of its API from Java's `AtomicInteger`, so that it
+    should feel familiar to use, if you're coming to Python from Java.
+    It also implements most numeric magic methods, so that it should feel
+    comfortable to use for Pythonistas.
+
     !!! warning
 
         AtomicInt64 is bound to 64-bit signed integers, from
         [`MIN_VALUE`][cereggii._cereggii.AtomicInt64.MIN_VALUE] to
         [`MAX_VALUE`][cereggii._cereggii.AtomicInt64.MAX_VALUE]: each of its
         methods may raise `OverflowError`.
-
-    `AtomicInt64` borrows part of its API from Java's `AtomicInteger`, so that it
-    should feel familiar to use, if you're coming to Python from Java.
-    It also implements most numeric magic methods, so that it should feel
-    comfortable to use for Pythonistas.
 
     !!! note
 
@@ -947,14 +947,14 @@ class AtomicInt64(int):
 
     MIN_VALUE: int
     """
-    Minimum value that can be stored in an `AtomicInt64` (`-(2**63)`).
+    Minimum value that can be stored in an `AtomicInt64`.
 
     !!! info "Added in version 1.1.0"
     """
 
     MAX_VALUE: int
     """
-    Maximum value that can be stored in an `AtomicInt64` (`(2**63) - 1`).
+    Maximum value that can be stored in an `AtomicInt64`.
 
     !!! info "Added in version 1.1.0"
     """
