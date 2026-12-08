@@ -969,6 +969,27 @@ def test_reentrant_eq():
     assert d["side"] == 2
 
 
+def test_lookup_key_decref_reenters_dict():
+    d = AtomicDict()
+
+    class StoredKey(HostileKey):
+        __hash__ = HostileKey.__hash__  # 42
+
+        def __eq__(self, other):
+            del d[self]
+            return False
+
+        def __del__(self):
+            d[0] = True
+
+    k = StoredKey("stored")
+    d[k] = 1
+    del k
+    assert d.get(0) is None
+    assert d.get(HostileKey("probe")) is None
+    assert d[0] is True
+
+
 def test_rehash_raises_type_error_for_unhashable_types():
     # see https://github.com/dpdani/cereggii/issues/89
     with raises(TypeError):
