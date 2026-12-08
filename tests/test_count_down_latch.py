@@ -2,7 +2,7 @@ import threading
 import time
 
 import pytest
-from cereggii import AtomicInt64, AtomicNumber, CountDownLatch
+from cereggii import AtomicInt64, CountDownLatch
 
 from .utils import TestingThreadSet
 
