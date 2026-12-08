@@ -37,6 +37,11 @@ class CountDownLatch:
             Must be a non-negative integer.
 
         :raises ValueError: If the count is less than 0.
+
+        !!! info "Changed in version 1.1.0"
+
+            Counts above [`AtomicInt64.MAX_VALUE`][cereggii._cereggii.AtomicInt64.MAX_VALUE]
+            used to raise `OverflowError`. They are accepted now.
         """
         if count < 0:
             raise ValueError("count must be >= 0")
