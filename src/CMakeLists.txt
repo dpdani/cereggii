@@ -51,7 +51,7 @@ message(STATUS "CEREGGII_ASAN=$ENV{CEREGGII_ASAN}")
 
 if (DEFINED ENV{CEREGGII_ASAN})
     add_compile_options("-fsanitize=address,undefined")
-    add_link_options("-fsanitize=address")
+    add_link_options("-fsanitize=address,undefined")
     add_compile_options("-g")
     add_compile_options("-fno-omit-frame-pointer")
 endif ()
