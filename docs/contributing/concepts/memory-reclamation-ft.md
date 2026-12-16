@@ -250,16 +250,17 @@ To avoid keeping the counts of every thread in the QSBR queue, it would be best
 to keep a single global counter instead. FT's approach follows FreeBSD's Global
 Unbounded Sequences design for this: keep two global counters, and a per-thread
 counter. When freeing an object, advance the *global write sequence number* and
-enqueue the object plus the updated sequence number in the QSBR queue. (Thus
-storing a single number, not as many numbers as there are threads.) The number
-is referred to as the *goal* for the deallocation of that object. The goal is
-reached when the *global read sequence number* is greater than or equals to the
-object's goal, at which point the object can be safely deallocated. Before a
-thread processes its own QSBR queue, it reads the *per-thread read sequence
-number* of each thread and updates the global read sequence number. When a
-thread reaches a quiescent state (runs the eval breaker) it copies the global
-write sequence number into its own read sequence number. [Further reading and
-references in CPython's internal documentation.](https://github.com/python/cpython/blob/main/InternalDocs/qsbr.md)
+enqueue the object plus the updated sequence number in the QSBR queue, and call
+that number the object's deallocation *goal*. (Thus storing a single number,
+not as many numbers as there are threads.) Whenever a thread reaches a
+quiescent state (runs the eval breaker), it copies the global write sequence
+number into its own *per-thread read sequence number*. Before a thread
+processes its own QSBR queue, it reads the read sequence number of each thread
+and updates the *global read sequence number*, so that it is the minimum of the
+per-thread ones. A deallocation goal is reached when it is less than the global
+read sequence number, at which point the object in the queue can be safely
+deallocated. [Further reading and references in CPython's internal
+documentation.](https://github.com/python/cpython/blob/main/InternalDocs/qsbr.md)
 
 Finally, enqueueing every deallocated object into the QSBR queue would add
 significant overhead to deallocation in general. Furthermore, note how objects
