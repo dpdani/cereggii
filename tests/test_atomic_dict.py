@@ -680,6 +680,42 @@ def test_batch_getitem_release_critical_section():
             d.batch_getitem(batch)
 
 
+def test_batch_getitem_concurrent_delete():
+    entered, resume = threading.Event(), threading.Event()
+
+    class PausingKey:
+        def __hash__(self):
+            return 42
+
+        def __eq__(self, other):
+            entered.set()
+            assert resume.wait(timeout=10)
+            return True
+
+    stored_key = PausingKey()
+    old_val = Payload()
+    d = AtomicDict({stored_key: old_val})
+    del old_val
+
+    lookup_key = PausingKey()
+    batch = {lookup_key: None}
+
+    @TestingThreadSet.repeat(1)
+    def reader():
+        d.batch_getitem(batch)
+
+    reader.start()
+    try:
+        assert entered.wait(timeout=10)
+        del d[stored_key]
+        gc_collect_until_stable()
+    finally:
+        resume.set()
+        reader.join(timeout=10)
+
+    assert batch[lookup_key] is cereggii.NOT_FOUND
+
+
 class DictSubclass(dict):
     pass
 
