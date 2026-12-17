@@ -278,9 +278,6 @@ AtomicDict_BatchGetItem(AtomicDict *self, PyObject *args, PyObject *kwargs)
 
         assert(_PyDict_GetItem_KnownHash(batch, key, hash) != NULL); // returns a borrowed reference
         if (result.found) {
-            if (result.entry.value == NULL) {
-                goto lookup_retry;
-            }
             if (!_Py_TryIncref(result.entry.value)) {
                 goto lookup_retry;
             }
