@@ -267,7 +267,9 @@ AtomicDict_BatchGetItem(AtomicDict *self, PyObject *args, PyObject *kwargs)
         hash = hashes[i % chunk_size];
         key = keys[i % chunk_size];
 
+        lookup_retry:
         result.found = 0;
+        result.entry.value = NULL;
         lookup(meta, key, hash, &result);
         if (result.error) {
             critical_failed = 1;
@@ -276,7 +278,17 @@ AtomicDict_BatchGetItem(AtomicDict *self, PyObject *args, PyObject *kwargs)
 
         assert(_PyDict_GetItem_KnownHash(batch, key, hash) != NULL); // returns a borrowed reference
         if (result.found) {
-            if (PyDict_SetItem(batch, key, result.entry.value) < 0) {
+            if (!_Py_TryIncref(result.entry.value)) {
+                goto lookup_retry;
+            }
+            if (result.entry.value != atomic_load_explicit(
+                    (_Atomic(void *) *) &result.entry_p->value, memory_order_relaxed)) {
+                Py_DECREF(result.entry.value);
+                goto lookup_retry;
+            }
+            int rc = PyDict_SetItem(batch, key, result.entry.value);
+            Py_DECREF(result.entry.value);
+            if (rc < 0) {
                 critical_failed = 1;
                 goto end_critical_section;
             }
