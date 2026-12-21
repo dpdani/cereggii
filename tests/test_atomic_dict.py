@@ -651,6 +651,18 @@ def test_compare_and_set():
     assert d["bar"] == "baz"
 
 
+@pytest.mark.parametrize("expected", [1, 2, cereggii.NOT_FOUND])
+def test_compare_and_set_releases_references(expected):
+    key, desired = Payload(), Payload()
+    key_ref, desired_ref = weakref.ref(key), weakref.ref(desired)
+    d = AtomicDict({key: 1})
+    d.compare_and_set(key, expected, desired)
+    del d, key, desired
+    gc_collect_until_stable()
+    assert key_ref() is None
+    assert desired_ref() is None
+
+
 def test_compare_and_set_or_raise():
     d = AtomicDict({"key": 1})
     assert d.compare_and_set_or_raise(key="key", expected=1, desired=2) is None
