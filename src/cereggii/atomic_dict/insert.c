@@ -305,10 +305,14 @@ AtomicDict_CompareAndSet(AtomicDict *self, PyObject *key, PyObject *expected, Py
         }
     }
 
-    if (result != NOT_FOUND) {
-        Py_DECREF(key);
-        if (result == EXPECTATION_FAILED)
-            Py_DECREF(desired);
+    if (result == NOT_FOUND) {
+        // inserted: don't decref key or desired
+        return NOT_FOUND;  // previous is NOT_FOUND
+    }
+    Py_DECREF(key);  // updated, or
+    if (result == EXPECTATION_FAILED) {
+        // no-op on expectation failed
+        Py_DECREF(desired);
     }
     return result;
     fail:
