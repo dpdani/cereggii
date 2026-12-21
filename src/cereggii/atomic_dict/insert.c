@@ -20,28 +20,30 @@ expected_update_entry(AtomicDictMeta *meta, uint64_t entry_ix,
                                int *done, int *expectation)
 {
     AtomicDictEntry *entry_p, entry;
-    entry_p = get_entry_at(entry_ix, meta);
+    AtomicDictPage *page = NULL;
+    entry_p = get_entry_and_page_at(entry_ix, meta, &page);
     read_entry(entry_p, &entry);
 
     if (entry.value == NULL || hash != entry.hash)
-        return 0;
+        goto not_found;
 
     if (entry.key != key) {
         if (!_Py_TryIncref(entry.key))
-            return 0;
+            goto not_found;
         if (atomic_load_explicit((_Atomic(PyObject *) *) &entry_p->key, memory_order_relaxed) == NULL) {
             Py_DECREF(entry.key);
-            return 0;
+            goto not_found;
         }
         const int eq = PyObject_RichCompareBool(entry.key, key, Py_EQ);
         Py_DECREF(entry.key);
         if (eq < 0)  // exception raised during compare
             goto fail;
         if (!eq)
-            return 0;
+            goto not_found;
     }
 
     // key found
+    Py_CLEAR(page);
 
     if (expected == NOT_FOUND) {
         assert(entry.value != NULL);
@@ -51,6 +53,9 @@ expected_update_entry(AtomicDictMeta *meta, uint64_t entry_ix,
     }
 
     // expected != NOT_FOUND
+    // delay frozen check until we really need to write to the entry
+    if (!copy_and_get_entry_at(meta, entry_ix, &entry_p, &entry))
+        goto fail;
     do {
         if (entry.value != expected && expected != ANY) {
             *done = 1;
@@ -72,7 +77,11 @@ expected_update_entry(AtomicDictMeta *meta, uint64_t entry_ix,
     } while (!*done);
 
     return 1;
+    not_found:
+    Py_DECREF(page);
+    return 0;
     fail:
+    Py_XDECREF(page);
     return -1;
 }
 

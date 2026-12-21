@@ -122,6 +122,7 @@ Python3_add_library(_cereggii MODULE
         "cereggii/atomic_dict/meta.c"
         "cereggii/atomic_dict/node_ops.c"
         "cereggii/atomic_dict/resize.c"
+        "cereggii/atomic_dict/snapshot.c"
         "cereggii/atomic_event.c"
         "cereggii/atomic_int.c"
         "cereggii/atomic_ref.c"

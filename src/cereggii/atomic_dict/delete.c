@@ -9,13 +9,23 @@
 void
 delete_(AtomicDictMeta *meta, PyObject *key, Py_hash_t hash, AtomicDictSearchResult *result)
 {
-    lookup(meta, key, hash, result);
+    lookup(meta, key, hash, result, LOOKUP_ACQUIRE_PAGE);
 
     if (result->error) {
         return;
     }
 
     if (result->entry_p == NULL) {
+        return;
+    }
+
+    // delay frozen check until we really need to write to the entry
+    if (!copy_and_get_entry_at(meta, result->node.index, &result->entry_p, &result->entry)) {
+        result->error = 1;
+        return;
+    }
+    if (result->entry.value == NULL) {
+        result->found = 0;
         return;
     }
 

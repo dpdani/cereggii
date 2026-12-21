@@ -14,13 +14,15 @@
 
 void
 lookup(AtomicDictMeta *meta, PyObject *key, Py_hash_t hash,
-                  AtomicDictSearchResult *result)
+       AtomicDictSearchResult *result, AtomicDictLookupMode mode)
 {
     // caller must ensure PyObject_Hash(.) didn't raise an error
     const uint64_t d0 = distance0_of(hash, meta);
     uint64_t distance = 0;
+    AtomicDictPage *page = NULL;
 
     for (; distance < (1ull << meta->log_size); distance++) {
+        Py_CLEAR(page);
         read_node_at(d0 + distance, &result->node, meta);
 
         if (is_empty(&result->node))
@@ -29,7 +31,11 @@ lookup(AtomicDictMeta *meta, PyObject *key, Py_hash_t hash,
             continue;
 
         if (check_tag(hash, result->node, meta)) {
-            result->entry_p = get_entry_at(result->node.index, meta);
+            if (mode == LOOKUP_ACQUIRE_NONE) {
+                result->entry_p = get_entry_at(result->node.index, meta);
+            } else {
+                result->entry_p = get_entry_and_page_at(result->node.index, meta, &page);
+            }
             read_entry(result->entry_p, &result->entry);
 
             if (result->entry.value == NULL)
@@ -61,17 +67,39 @@ lookup(AtomicDictMeta *meta, PyObject *key, Py_hash_t hash,
     // have looped over the entire index without finding the key => not found
 
     not_found:
+    Py_XDECREF(page);
     result->error = 0;
     result->found = 0;
+    result->retry = 0;
     result->entry_p = NULL;
     return;
     error:
+    Py_XDECREF(page);
     result->error = 1;
     return;
     found:
+    if (mode == LOOKUP_ACQUIRE_PAGE_AND_VALUE) {
+        PyObject *val = result->entry.value;
+        if (val == NULL || !_Py_TryIncref(val))
+            goto retry;
+        if (val != atomic_load_explicit(
+                (_Atomic(void *) *) &result->entry_p->value, memory_order_relaxed)) {
+            Py_DECREF(val);
+            goto retry;
+        }
+    }
+    Py_XDECREF(page);
     result->error = 0;
     result->found = 1;
+    result->retry = 0;
     result->position = (d0 + distance) & ((1 << meta->log_size) - 1);
+    return;
+    retry:
+    Py_DECREF(page);
+    result->error = 0;
+    result->found = 0;
+    result->retry = 1;
+    result->entry_p = NULL;
 }
 
 void
@@ -121,22 +149,14 @@ AtomicDict_GetItemOrDefault(AtomicDict *self, PyObject *key, PyObject *default_v
     meta = get_meta(self, storage);
 
     result.entry.value = NULL;
-    lookup(meta, key, hash, &result);
+    lookup(meta, key, hash, &result, LOOKUP_ACQUIRE_PAGE_AND_VALUE);
     if (result.error)
         goto fail;
+    if (result.retry)
+        goto retry;
     if (result.entry_p == NULL) {
         result.entry.value = default_value;
         Py_XINCREF(default_value);
-    }
-    else {
-        if (result.entry.value == NULL)
-            return NULL;
-        if (!_Py_TryIncref(result.entry.value))
-            goto retry;
-        if (result.entry.value != atomic_load_explicit((_Atomic(void *) *) &result.entry_p->value, memory_order_relaxed)) {
-            Py_DECREF(result.entry.value);
-            goto retry;
-        }
     }
 
     return result.entry.value;
@@ -270,22 +290,17 @@ AtomicDict_BatchGetItem(AtomicDict *self, PyObject *args, PyObject *kwargs)
         lookup_retry:
         result.found = 0;
         result.entry.value = NULL;
-        lookup(meta, key, hash, &result);
+        lookup(meta, key, hash, &result, LOOKUP_ACQUIRE_PAGE_AND_VALUE);
         if (result.error) {
             critical_failed = 1;
             goto end_critical_section;
         }
+        if (result.retry) {
+            goto lookup_retry;
+        }
 
         assert(_PyDict_GetItem_KnownHash(batch, key, hash) != NULL); // returns a borrowed reference
         if (result.found) {
-            if (!_Py_TryIncref(result.entry.value)) {
-                goto lookup_retry;
-            }
-            if (result.entry.value != atomic_load_explicit(
-                    (_Atomic(void *) *) &result.entry_p->value, memory_order_relaxed)) {
-                Py_DECREF(result.entry.value);
-                goto lookup_retry;
-            }
             int rc = PyDict_SetItem(batch, key, result.entry.value);
             Py_DECREF(result.entry.value);
             if (rc < 0) {

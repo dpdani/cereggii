@@ -140,6 +140,7 @@ PyTypeObject AtomicRef_Type = {
 
 
 static PyMethodDef AtomicDict_methods[] = {
+    {"snapshot",          (PyCFunction) AtomicDict_Snapshot,                METH_NOARGS, NULL},
     {"_debug",            (PyCFunction) AtomicDict_Debug,                   METH_NOARGS, NULL},
     {"_rehash",           (PyCFunction) AtomicDict_ReHash,                  METH_O,      NULL},
     {"get",               (PyCFunction) AtomicDict_GetItemOrDefaultVarargs, METH_VARARGS | METH_KEYWORDS, NULL},
@@ -206,10 +207,26 @@ PyTypeObject AtomicDictPage_Type = {
     .tp_name = "cereggii._AtomicDictPage",
     .tp_basicsize = sizeof(AtomicDictPage),
     .tp_itemsize = 0,
-    .tp_flags = Py_TPFLAGS_DEFAULT,
+    .tp_flags = Py_TPFLAGS_DEFAULT | Py_TPFLAGS_HAVE_GC,
     .tp_new = PyType_GenericNew,
+    .tp_traverse = (traverseproc) AtomicDictPage_traverse,
     .tp_clear = (inquiry) AtomicDictPage_clear,
     .tp_dealloc = (destructor) AtomicDictPage_dealloc,
+};
+
+static PyMappingMethods AtomicDictSnapshot_mapping_methods = {
+    .mp_subscript = (binaryfunc) AtomicDictSnapshot_GetItem,
+};
+
+PyTypeObject AtomicDictSnapshot_Type = {
+    PyVarObject_HEAD_INIT(NULL, 0)
+    .tp_name = "cereggii._AtomicDictSnapshot",
+    .tp_basicsize = sizeof(AtomicDictSnapshot),
+    .tp_flags = Py_TPFLAGS_DEFAULT | Py_TPFLAGS_HAVE_GC,
+    .tp_traverse = (traverseproc) AtomicDictSnapshot_traverse,
+    .tp_clear = (inquiry) AtomicDictSnapshot_clear,
+    .tp_dealloc = (destructor) AtomicDictSnapshot_dealloc,
+    .tp_as_mapping = &AtomicDictSnapshot_mapping_methods,
 };
 
 PyTypeObject AtomicDictFastIterator_Type = {
@@ -385,6 +402,8 @@ PyInit__cereggii(void)
     if (PyType_Ready(&AtomicDictMeta_Type) < 0)
         return NULL;
     if (PyType_Ready(&AtomicDictPage_Type) < 0)
+        return NULL;
+    if (PyType_Ready(&AtomicDictSnapshot_Type) < 0)
         return NULL;
     if (PyType_Ready(&AtomicDictFastIterator_Type) < 0)
         return NULL;

@@ -72,6 +72,7 @@ typedef struct AtomicDictPage {
     PyObject_HEAD
 
     // PyObject *iteration;
+    uint8_t frozen;
 
     AtomicDictPaddedEntry entries[ATOMIC_DICT_ENTRIES_IN_PAGE];
 } AtomicDictPage;
@@ -122,6 +123,8 @@ extern PyTypeObject AtomicDictMeta_Type;
 
 AtomicDictMeta *AtomicDictMeta_New(uint8_t log_size);
 
+AtomicDictMeta *AtomicDictMeta_NewForSnapshot(void);
+
 void meta_clear_index(AtomicDictMeta *meta);
 
 int meta_init_pages(AtomicDictMeta *meta);
@@ -134,9 +137,27 @@ uint64_t page_of(uint64_t entry_ix);
 
 uint64_t position_in_page_of(uint64_t entry_ix);
 
+AtomicDictPage *acquire_page(AtomicDictMeta *meta, uint64_t page_ix);
+
+AtomicDictEntry *get_entry_and_page_at(uint64_t ix, AtomicDictMeta *meta, AtomicDictPage **page_out);
+
 AtomicDictEntry *get_entry_at(uint64_t ix, AtomicDictMeta *meta);
 
+int copy_and_get_entry_at(AtomicDictMeta *meta, uint64_t entry_ix,
+                          AtomicDictEntry **entry_p, AtomicDictEntry *entry);
+
 void read_entry(AtomicDictEntry *entry_p, AtomicDictEntry *entry);
+
+typedef struct AtomicDictSnapshot {
+    PyObject_HEAD
+    AtomicDictMeta *meta;
+} AtomicDictSnapshot;
+
+extern PyTypeObject AtomicDictSnapshot_Type;
+PyObject *AtomicDictSnapshot_GetItem(AtomicDictSnapshot *self, PyObject *key);
+int AtomicDictSnapshot_traverse(AtomicDictSnapshot *self, visitproc visit, void *arg);
+int AtomicDictSnapshot_clear(AtomicDictSnapshot *self);
+void AtomicDictSnapshot_dealloc(AtomicDictSnapshot *self);
 
 
 /// operations on nodes (see ./node_ops.c)
@@ -282,14 +303,21 @@ PyObject *AtomicDictFastIterator_GetIter(AtomicDictFastIterator *self);
 typedef struct AtomicDictSearchResult {
     int error;
     int found;
+    int retry;
     uint64_t position;
     AtomicDictNode node;
     AtomicDictEntry *entry_p;
     AtomicDictEntry entry;
 } AtomicDictSearchResult;
 
+typedef enum {
+    LOOKUP_ACQUIRE_NONE,
+    LOOKUP_ACQUIRE_PAGE,
+    LOOKUP_ACQUIRE_PAGE_AND_VALUE,
+} AtomicDictLookupMode;
+
 void lookup(AtomicDictMeta *meta, PyObject *key, Py_hash_t hash,
-                       AtomicDictSearchResult *result);
+            AtomicDictSearchResult *result, AtomicDictLookupMode mode);
 
 void lookup_entry(AtomicDictMeta *meta, uint64_t entry_ix, Py_hash_t hash,
                             AtomicDictSearchResult *result);

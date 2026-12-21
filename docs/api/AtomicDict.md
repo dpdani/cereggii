@@ -20,6 +20,7 @@
             - approx_len
             - len_bounds
             - fast_iter
+            - snapshot
             - batch_getitem 
             - get_handle
 

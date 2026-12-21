@@ -81,14 +81,19 @@ AtomicDictFastIterator_Next(AtomicDictFastIterator *self)
         return NULL;
     }
 
+    AtomicDictPage *page = NULL;
     while (entry.value == NULL) {
         if (page_of(self->position) > (uint64_t) gap) {
             PyErr_SetNone(PyExc_StopIteration);
             return NULL;
         }
 
-        entry_p = get_entry_at(self->position, self->meta);
+        entry_p = get_entry_and_page_at(self->position, self->meta, &page);
         read_entry(entry_p, &entry);
+
+        if (entry.value == NULL) {
+            Py_DECREF(page);
+        }
 
         if (((self->position + 1) & (ATOMIC_DICT_ENTRIES_IN_PAGE - 1)) == 0) {
             self->position =
@@ -113,8 +118,10 @@ AtomicDictFastIterator_Next(AtomicDictFastIterator *self)
         Py_DECREF(entry.value);
         goto concurrent_usage_detected;
     }
+    Py_DECREF(page);
     return Py_BuildValue("(NN)", entry.key, entry.value);
     concurrent_usage_detected:
+    Py_DECREF(page);
     PyErr_SetString(Cereggii_ConcurrentUsageDetected, "please see https://dpdani.github.io/cereggii/api/AtomicDict/#cereggii._cereggii.AtomicDict.fast_iter");
     return NULL;
 }

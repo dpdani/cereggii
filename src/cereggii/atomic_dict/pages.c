@@ -2,26 +2,31 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 
+#include <stdint.h>
 #define PY_SSIZE_T_CLEAN
 
 #include <stdatomic.h>
 #include <cereggii/atomic_dict.h>
 #include <cereggii/internal/atomic_dict.h>
+#include <cereggii/internal/py_core.h>
 
 
 AtomicDictPage *
 AtomicDictPage_New(void)
 {
     AtomicDictPage *new = NULL;
-    new = PyObject_New(AtomicDictPage, &AtomicDictPage_Type);
+    new = PyObject_GC_New(AtomicDictPage, &AtomicDictPage_Type);
 
     if (new == NULL)
         return NULL;
 
     cereggii_tsan_ignore_writes_begin();
     memset(new->entries, 0, sizeof(AtomicDictPaddedEntry) * ATOMIC_DICT_ENTRIES_IN_PAGE);
+    new->frozen = 0;
     cereggii_tsan_ignore_writes_end();
 
+    _PyObject_SetMaybeWeakref((PyObject *) new);
+    PyObject_GC_Track(new);
     return new;
 }
 
@@ -63,6 +68,7 @@ AtomicDictPage_clear(AtomicDictPage *self)
 void
 AtomicDictPage_dealloc(AtomicDictPage *self)
 {
+    PyObject_GC_UnTrack(self);
     AtomicDictPage_clear(self);
     Py_TYPE(self)->tp_free((PyObject *) self);
 }
@@ -79,23 +85,38 @@ atomic_dict_entry_ix_sanity_check(uint64_t entry_ix, AtomicDictMeta *meta)
     return 1;
 }
 
+static inline void
+assert_page_not_frozen(AtomicDictMeta *meta, uint64_t location)
+{
+#ifndef NDEBUG
+    AtomicDictPage *reserved_page = atomic_load_explicit(
+        (_Atomic(AtomicDictPage *) *) &meta->pages[page_of(location)], memory_order_acquire);
+    assert(!atomic_load_explicit((_Atomic(uint8_t) *) &reserved_page->frozen, memory_order_acquire));
+#else
+    (void) meta;
+    (void) location;
+#endif
+}
 
 int
 reserve_entry_in_inserting_page(AtomicDict *self, AtomicDictMeta *meta, AtomicDictReservationBuffer* rb, AtomicDictEntryLoc* entry_loc, Py_hash_t hash, int64_t inserting_page) {
     Py_ssize_t insert_position = hash & (ATOMIC_DICT_ENTRIES_IN_PAGE - 1) & ~(self->reservation_buffer_size - 1);
 
     for (int offset = 0; offset < ATOMIC_DICT_ENTRIES_IN_PAGE; offset += self->reservation_buffer_size) {
-        AtomicDictPage *page = atomic_load_explicit((_Atomic (AtomicDictPage *) *) &meta->pages[inserting_page], memory_order_acquire);
-        entry_loc->entry = &(page
-            ->entries[(insert_position + offset) % ATOMIC_DICT_ENTRIES_IN_PAGE]
-            .entry);
-        if (atomic_load_explicit((_Atomic (uint8_t) *) &entry_loc->entry->flags, memory_order_acquire) == 0) {
+        uint64_t pos = (uint64_t) ((insert_position + offset) % ATOMIC_DICT_ENTRIES_IN_PAGE);
+        AtomicDictPage *page = acquire_page(meta, (uint64_t) inserting_page);
+        uint8_t flags = atomic_load_explicit(
+            (_Atomic (uint8_t) *) &page->entries[pos].entry.flags, memory_order_acquire);
+        Py_DECREF(page);
+        if (flags == 0) {
+            entry_loc->location =
+                (inserting_page << ATOMIC_DICT_LOG_ENTRIES_IN_PAGE) + pos;
+            if (!copy_and_get_entry_at(meta, entry_loc->location, &entry_loc->entry, NULL))
+                return -1;
             uint8_t expected = 0;
             if (atomic_compare_exchange_strong_explicit((_Atomic(uint8_t) *) &entry_loc->entry->flags, &expected, ENTRY_FLAGS_RESERVED, memory_order_acq_rel, memory_order_acquire)) {
-                entry_loc->location =
-                    (inserting_page << ATOMIC_DICT_LOG_ENTRIES_IN_PAGE) +
-                    ((insert_position + offset) % ATOMIC_DICT_ENTRIES_IN_PAGE);
                 assert(atomic_dict_entry_ix_sanity_check(entry_loc->location, meta));
+                assert_page_not_frozen(meta, entry_loc->location);
                 reservation_buffer_put(rb, entry_loc->location, self->reservation_buffer_size, meta);
                 reservation_buffer_pop(rb, entry_loc, meta);
                 return 1;
@@ -130,8 +151,9 @@ reserve_entry(AtomicDict *self, AtomicDictMeta *meta, AtomicDictReservationBuffe
     int64_t inserting_page = atomic_load_explicit((_Atomic (int64_t) *) &meta->greatest_allocated_page, memory_order_acquire);
 
     while (1) {
-        if (reserve_entry_in_inserting_page(self, meta, rb, entry_loc, hash, inserting_page)) {
-            return 1;
+        int reserved = reserve_entry_in_inserting_page(self, meta, rb, entry_loc, hash, inserting_page);
+        if (reserved != 0) {
+            return reserved;  // success (1) or CoW failure (-1)
         }
 
         int64_t greatest_allocated_page = atomic_load_explicit((_Atomic (int64_t) *) &meta->greatest_allocated_page, memory_order_acquire);
@@ -159,6 +181,7 @@ reserve_entry(AtomicDict *self, AtomicDictMeta *meta, AtomicDictReservationBuffe
         int64_t new_page = greatest_allocated_page + 1;
         if (atomic_compare_exchange_strong_explicit((_Atomic(AtomicDictPage *) *) &meta->pages[new_page], &expected, page, memory_order_acq_rel, memory_order_acquire)) {
             handle_page_allocated(self, meta, rb, entry_loc, greatest_allocated_page, page, new_page);
+            assert_page_not_frozen(meta, entry_loc->location);
             return 1;
         }
         Py_DECREF(page);
@@ -177,6 +200,13 @@ get_empty_entry(AtomicDict *self, AtomicDictMeta *meta, AtomicDictReservationBuf
         if (reserved < 1) {
             entry_loc->entry = NULL;
             return reserved;
+        }
+    } else {
+        // we got one from buffer, but it may be frozen
+        if (!copy_and_get_entry_at(meta, entry_loc->location, &entry_loc->entry, NULL)) {
+            reservation_buffer_put_back_one(rb);
+            entry_loc->entry = NULL;
+            return -1;
         }
     }
 
@@ -202,6 +232,33 @@ position_in_page_of(uint64_t entry_ix)
     return entry_ix & (ATOMIC_DICT_ENTRIES_IN_PAGE - 1);
 }
 
+AtomicDictPage *
+acquire_page(AtomicDictMeta *meta, uint64_t page_ix)
+{
+    _Atomic(AtomicDictPage *) *slot = (_Atomic(AtomicDictPage *) *) &meta->pages[page_ix];
+    for (;;) {
+        AtomicDictPage *page = atomic_load_explicit(slot, memory_order_acquire);
+        assert(page != NULL);
+        if (!_Py_TryIncref((PyObject *) page)) {
+            continue;
+        }
+        if (atomic_load_explicit(slot, memory_order_acquire) != page) {
+            Py_DECREF(page);
+            continue;
+        }
+        return page;
+    }
+}
+
+AtomicDictEntry *
+get_entry_and_page_at(uint64_t ix, AtomicDictMeta *meta, AtomicDictPage **page_out)
+{
+    assert(atomic_dict_entry_ix_sanity_check(ix, meta));
+    AtomicDictPage *page = acquire_page(meta, page_of(ix));
+    *page_out = page;
+    return &page->entries[position_in_page_of(ix)].entry;
+}
+
 AtomicDictEntry *
 get_entry_at(uint64_t ix, AtomicDictMeta *meta)
 {
@@ -213,6 +270,69 @@ get_entry_at(uint64_t ix, AtomicDictMeta *meta)
             ->entries[position_in_page_of(ix)]
             .entry
     );
+}
+
+static AtomicDictPage *
+copy_page(AtomicDictMeta *meta, AtomicDictPage *page, uint64_t page_ix)
+{
+    // stage1: obj alloc
+    AtomicDictPage *copy = AtomicDictPage_New();
+    if (copy == NULL) {
+        return NULL;
+    }
+
+    // stage2: copy
+    for (int i = 0; i < ATOMIC_DICT_ENTRIES_IN_PAGE; ++i) {
+        AtomicDictEntry *src = &page->entries[i].entry;
+        AtomicDictEntry *dst = &copy->entries[i].entry;
+        dst->flags = src->flags;
+        if (src->value != NULL) {
+            Py_INCREF(src->key);
+            Py_INCREF(src->value);
+            dst->hash = src->hash;
+            dst->key = src->key;
+            dst->value = src->value;
+        }
+    }
+
+    // stage3: publish
+    AtomicDictPage *expected = page;
+    if (!atomic_compare_exchange_strong_explicit(
+            (_Atomic(AtomicDictPage *) *) &meta->pages[page_ix], &expected, copy,
+            memory_order_acq_rel, memory_order_acquire)) {
+        // publish fail, meaning that another thread has published one, we can use this.
+        Py_DECREF(copy);
+        assert(!atomic_load_explicit((_Atomic(uint8_t) *) &expected->frozen, memory_order_acquire));
+        return expected;
+    } else {
+        // publish success
+        Py_DECREF(page);
+        return copy;
+    }
+}
+
+int
+copy_and_get_entry_at(AtomicDictMeta *meta, uint64_t entry_ix, AtomicDictEntry **entry_p, AtomicDictEntry *entry)
+{
+    assert(atomic_dict_entry_ix_sanity_check(entry_ix, meta));
+    uint64_t page_ix = page_of(entry_ix);
+    AtomicDictPage *page = acquire_page(meta, page_ix);
+    AtomicDictPage *target = page;
+    if (atomic_load_explicit((_Atomic(uint8_t) *) &page->frozen, memory_order_acquire) != 0) {
+        target = copy_page(meta, page, page_ix);
+        if (target == NULL) {
+            Py_DECREF(page);
+            return 0;
+        }
+    }
+    // Even if page isn't copied by us here, another writer may have replaced it
+    // since the initial lookup, so we need to read entry again.
+    *entry_p = &target->entries[position_in_page_of(entry_ix)].entry;
+    if (entry != NULL) {
+        read_entry(*entry_p, entry);
+    }
+    Py_DECREF(page);
+    return 1;
 }
 
 void
