@@ -275,10 +275,6 @@ AtomicDict_CompareAndSet(AtomicDict *self, PyObject *key, PyObject *expected, Py
         atomic_store_explicit((_Atomic (PyObject *) *) &entry_loc.entry->value, NULL, memory_order_release);
         atomic_store_explicit((_Atomic (Py_hash_t) *) &entry_loc.entry->hash, 0, memory_order_release);
         reservation_buffer_put_back_one(&storage->reservation_buffer);
-        if (result != NULL) {  // no exception was raised
-            Py_DECREF(key);  // for the previous _Py_SetWeakrefAndIncref
-        }
-        // on exception, key will be decref'ed in fail: block
     }
 
     int inserted_increased_significantly = 0;
@@ -309,6 +305,15 @@ AtomicDict_CompareAndSet(AtomicDict *self, PyObject *key, PyObject *expected, Py
         }
     }
 
+    if (result == NOT_FOUND) {
+        // inserted: don't decref key or desired
+        return NOT_FOUND;  // previous is NOT_FOUND
+    }
+    Py_DECREF(key);  // updated, or
+    if (result == EXPECTATION_FAILED) {
+        // no-op on expectation failed
+        Py_DECREF(desired);
+    }
     return result;
     fail:
     Py_DECREF(key);
