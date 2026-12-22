@@ -19,10 +19,8 @@ lookup(AtomicDictMeta *meta, PyObject *key, Py_hash_t hash,
     // caller must ensure PyObject_Hash(.) didn't raise an error
     const uint64_t d0 = distance0_of(hash, meta);
     uint64_t distance = 0;
-    AtomicDictPage *page = NULL;
 
     for (; distance < (1ull << meta->log_size); distance++) {
-        Py_CLEAR(page);
         read_node_at(d0 + distance, &result->node, meta);
 
         if (is_empty(&result->node))
@@ -31,11 +29,7 @@ lookup(AtomicDictMeta *meta, PyObject *key, Py_hash_t hash,
             continue;
 
         if (check_tag(hash, result->node, meta)) {
-            if (mode == LOOKUP_ACQUIRE_NONE) {
-                result->entry_p = get_entry_at(result->node.index, meta);
-            } else {
-                result->entry_p = get_entry_and_page_at(result->node.index, meta, &page);
-            }
+            result->entry_p = get_entry_at(result->node.index, meta);
             read_entry(result->entry_p, &result->entry);
 
             if (result->entry.value == NULL)
@@ -67,14 +61,12 @@ lookup(AtomicDictMeta *meta, PyObject *key, Py_hash_t hash,
     // have looped over the entire index without finding the key => not found
 
     not_found:
-    Py_XDECREF(page);
     result->error = 0;
     result->found = 0;
     result->retry = 0;
     result->entry_p = NULL;
     return;
     error:
-    Py_XDECREF(page);
     result->error = 1;
     return;
     found:
@@ -88,14 +80,12 @@ lookup(AtomicDictMeta *meta, PyObject *key, Py_hash_t hash,
             goto retry;
         }
     }
-    Py_XDECREF(page);
     result->error = 0;
     result->found = 1;
     result->retry = 0;
     result->position = (d0 + distance) & ((1 << meta->log_size) - 1);
     return;
     retry:
-    Py_DECREF(page);
     result->error = 0;
     result->found = 0;
     result->retry = 1;
