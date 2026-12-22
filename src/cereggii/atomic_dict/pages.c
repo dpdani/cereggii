@@ -22,7 +22,7 @@ AtomicDictPage_New(void)
 
     cereggii_tsan_ignore_writes_begin();
     memset(new->entries, 0, sizeof(AtomicDictPaddedEntry) * ATOMIC_DICT_ENTRIES_IN_PAGE);
-    new->frozen = 0;
+    new->frozen = false;
     cereggii_tsan_ignore_writes_end();
 
     _PyObject_SetMaybeWeakref((PyObject *) new);
@@ -91,7 +91,7 @@ assert_page_not_frozen(AtomicDictMeta *meta, uint64_t location)
 #ifndef NDEBUG
     AtomicDictPage *reserved_page = atomic_load_explicit(
         (_Atomic(AtomicDictPage *) *) &meta->pages[page_of(location)], memory_order_acquire);
-    assert(!atomic_load_explicit((_Atomic(uint8_t) *) &reserved_page->frozen, memory_order_acquire));
+    assert(!atomic_load_explicit((_Atomic(bool) *) &reserved_page->frozen, memory_order_acquire));
 #else
     (void) meta;
     (void) location;
@@ -302,7 +302,7 @@ copy_page(AtomicDictMeta *meta, AtomicDictPage *page, uint64_t page_ix)
             memory_order_acq_rel, memory_order_acquire)) {
         // publish fail, meaning that another thread has published one, we can use this.
         Py_DECREF(copy);
-        assert(!atomic_load_explicit((_Atomic(uint8_t) *) &expected->frozen, memory_order_acquire));
+        assert(!atomic_load_explicit((_Atomic(bool) *) &expected->frozen, memory_order_acquire));
         return expected;
     } else {
         // publish success
@@ -318,7 +318,7 @@ copy_and_get_entry_at(AtomicDictMeta *meta, uint64_t entry_ix, AtomicDictEntry *
     uint64_t page_ix = page_of(entry_ix);
     AtomicDictPage *page = acquire_page(meta, page_ix);
     AtomicDictPage *target = page;
-    if (atomic_load_explicit((_Atomic(uint8_t) *) &page->frozen, memory_order_acquire) != 0) {
+    if (atomic_load_explicit((_Atomic(bool) *) &page->frozen, memory_order_relaxed)) {
         target = copy_page(meta, page, page_ix);
         if (target == NULL) {
             Py_DECREF(page);

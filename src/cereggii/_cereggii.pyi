@@ -79,7 +79,7 @@ class ThreadHandle[T](T):
     counter and nullify the performance gains.
     """
 
-class _AtomicDictSnapshot[Key, Value]:
+class AtomicDictSnapshot[Key, Value]:
     """An immutable snapshot; obtained through AtomicDict.snapshot()."""
 
     def __getitem__(self, key: Key) -> Value: ...
@@ -372,7 +372,7 @@ class AtomicDict[Key, Value]:
             return a fairly good approximation.
         """
 
-    def snapshot(self) -> _AtomicDictSnapshot[Key, Value]:
+    def snapshot(self) -> AtomicDictSnapshot[Key, Value]:
         """
         Capture an immutable, linearizable snapshot of this dictionary.
 

@@ -5,6 +5,7 @@
 #ifndef CEREGGII_DEV_ATOMIC_DICT_INTERNAL_H
 #define CEREGGII_DEV_ATOMIC_DICT_INTERNAL_H
 
+#include <stdbool.h>
 #include <cereggii/atomic_dict.h>
 #include <cereggii/atomic_event.h>
 #include <cereggii/internal/cereggiiconfig.h>
@@ -72,7 +73,7 @@ typedef struct AtomicDictPage {
     PyObject_HEAD
 
     // PyObject *iteration;
-    uint8_t frozen;
+    bool frozen;
 
     AtomicDictPaddedEntry entries[ATOMIC_DICT_ENTRIES_IN_PAGE];
 } AtomicDictPage;
@@ -123,7 +124,7 @@ extern PyTypeObject AtomicDictMeta_Type;
 
 AtomicDictMeta *AtomicDictMeta_New(uint8_t log_size);
 
-AtomicDictMeta *AtomicDictMeta_NewForSnapshot(void);
+AtomicDictMeta *AtomicDictMeta_NewBase(void);
 
 void meta_clear_index(AtomicDictMeta *meta);
 

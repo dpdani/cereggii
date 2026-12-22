@@ -220,7 +220,7 @@ static PyMappingMethods AtomicDictSnapshot_mapping_methods = {
 
 PyTypeObject AtomicDictSnapshot_Type = {
     PyVarObject_HEAD_INIT(NULL, 0)
-    .tp_name = "cereggii._AtomicDictSnapshot",
+    .tp_name = "cereggii.AtomicDictSnapshot",
     .tp_basicsize = sizeof(AtomicDictSnapshot),
     .tp_flags = Py_TPFLAGS_DEFAULT | Py_TPFLAGS_HAVE_GC,
     .tp_traverse = (traverseproc) AtomicDictSnapshot_traverse,
@@ -471,6 +471,10 @@ PyInit__cereggii(void)
     if (PyModule_AddObjectRef(m, "AtomicDict", (PyObject *) &AtomicDict_Type) < 0)
         goto fail;
     Py_DECREF(&AtomicDict_Type);
+
+    if (PyModule_AddObjectRef(m, "AtomicDictSnapshot", (PyObject *) &AtomicDictSnapshot_Type) < 0)
+        goto fail;
+    Py_DECREF(&AtomicDictSnapshot_Type);
 
     if (PyModule_AddObjectRef(m, "AtomicEvent", (PyObject *) &AtomicEvent_Type) < 0)
         goto fail;

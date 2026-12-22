@@ -14,7 +14,7 @@ AtomicDict_Snapshot(AtomicDict *self)
     AtomicDictSnapshot *snapshot = PyObject_GC_New(AtomicDictSnapshot, &AtomicDictSnapshot_Type);
     if (snapshot == NULL)
         return NULL;
-    snapshot->meta = AtomicDictMeta_NewForSnapshot();
+    snapshot->meta = AtomicDictMeta_NewBase();
     if (snapshot->meta == NULL) {
         PyObject_GC_Del(snapshot);
         return NULL;
@@ -56,7 +56,7 @@ AtomicDict_Snapshot(AtomicDict *self)
         AtomicDictPage *page = source->pages[i];
         Py_INCREF(page);
         dest->pages[i] = page;
-        atomic_store_explicit((_Atomic(uint8_t) *) &page->frozen, 1, memory_order_release);
+        atomic_store_explicit((_Atomic(bool) *) &page->frozen, true, memory_order_relaxed);
     }
     dest->greatest_allocated_page = source->greatest_allocated_page;
 

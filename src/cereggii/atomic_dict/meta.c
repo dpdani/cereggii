@@ -9,7 +9,7 @@
 
 
 AtomicDictMeta *
-AtomicDictMeta_NewForSnapshot(void)
+AtomicDictMeta_NewBase(void)
 {
     AtomicDictMeta *meta = PyObject_GC_New(AtomicDictMeta, &AtomicDictMeta_Type);
     if (meta == NULL)
@@ -44,20 +44,11 @@ AtomicDictMeta_New(uint8_t log_size)
     if (index == NULL)
         goto fail;
 
-    meta = PyObject_GC_New(AtomicDictMeta, &AtomicDictMeta_Type);
+    meta = AtomicDictMeta_NewBase();
     if (meta == NULL)
         goto fail;
-
-    meta->pages = NULL;
-    meta->greatest_allocated_page = -1;
-
     meta->log_size = log_size;
     meta->index = index;
-
-    meta->new_gen_metadata = NULL;
-    meta->resize_leader = 0;
-    meta->node_to_migrate = 0;
-    meta->participants = NULL;
 
     meta->new_metadata_ready = (AtomicEvent *) PyObject_CallObject((PyObject *) &AtomicEvent_Type, NULL);
     if (meta->new_metadata_ready == NULL)
@@ -69,7 +60,6 @@ AtomicDictMeta_New(uint8_t log_size)
     if (meta->resize_done == NULL)
         goto fail;
 
-    PyObject_GC_Track(meta);
     return meta;
     fail:
     Py_XDECREF(meta);
