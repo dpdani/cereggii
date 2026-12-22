@@ -77,7 +77,11 @@ expected_update_entry(AtomicDictMeta *meta, uint64_t entry_ix,
 }
 
 
-PyObject *
+#ifndef Py_ALWAYS_INLINE  // <= 3.10 (support will likely be dropped soon)
+#  define Py_ALWAYS_INLINE
+#endif
+
+static inline Py_ALWAYS_INLINE PyObject *
 expected_insert_or_update(AtomicDictMeta *meta, PyObject *key, Py_hash_t hash,
                                   PyObject *expected, PyObject *desired,
                                   AtomicDictEntryLoc *entry_loc, int *must_grow,

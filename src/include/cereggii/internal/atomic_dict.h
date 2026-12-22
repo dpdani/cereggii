@@ -298,8 +298,4 @@ void delete_(AtomicDictMeta *meta, PyObject *key, Py_hash_t hash, AtomicDictSear
 
 int unsafe_insert(AtomicDictMeta *meta, Py_hash_t hash, uint64_t pos);
 
-PyObject* expected_insert_or_update(AtomicDictMeta *meta, PyObject *key, Py_hash_t hash,
-                                    PyObject *expected, PyObject *desired,
-                                    AtomicDictEntryLoc *entry_loc, int *must_grow, int skip_entry_check);
-
 #endif //CEREGGII_DEV_ATOMIC_DICT_INTERNAL_H
