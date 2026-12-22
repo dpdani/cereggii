@@ -65,12 +65,51 @@ AtomicDictPage_clear(AtomicDictPage *self)
     return 0;
 }
 
+static _Thread_local struct {
+    unsigned int depth;
+    AtomicDictPage *pending;
+} deferred;
+
+static void
+free_page(AtomicDictPage *self)
+{
+    AtomicDictPage_clear(self);
+    Py_TYPE(self)->tp_free((PyObject *) self);
+}
+
 void
 AtomicDictPage_dealloc(AtomicDictPage *self)
 {
     PyObject_GC_UnTrack(self);
-    AtomicDictPage_clear(self);
-    Py_TYPE(self)->tp_free((PyObject *) self);
+    if (deferred.depth) {
+        self->next_pending = deferred.pending;
+        deferred.pending = self;
+    } else {
+        free_page(self);
+    }
+}
+
+void
+begin_defer_page_dealloc(void)
+{
+    deferred.depth++;
+}
+
+void
+end_defer_page_dealloc(void)
+{
+    assert(deferred.depth > 0);
+    if (--deferred.depth) // Only free pages after releasing the outermost accessor lock.
+        return;
+
+    AtomicDictPage *page = deferred.pending;
+    deferred.pending = NULL;
+    while (page != NULL) {
+        AtomicDictPage *next = page->next_pending;
+        assert(Py_REFCNT(page) == 0);
+        free_page(page);
+        page = next;
+    }
 }
 
 

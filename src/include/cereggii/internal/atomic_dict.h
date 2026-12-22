@@ -72,6 +72,7 @@ typedef struct AtomicDictPaddedEntry {
 typedef struct AtomicDictPage {
     PyObject_HEAD
 
+    struct AtomicDictPage *next_pending;
     // PyObject *iteration;
     bool frozen;
 
@@ -85,6 +86,10 @@ int AtomicDictPage_traverse(AtomicDictPage *self, visitproc visit, void *arg);
 int AtomicDictPage_clear(AtomicDictPage *self);
 
 void AtomicDictPage_dealloc(AtomicDictPage *self);
+
+void begin_defer_page_dealloc(void);
+
+void end_defer_page_dealloc(void);
 
 
 /// meta
@@ -257,6 +262,8 @@ void accessor_inserted_inc(AtomicDict *self, AtomicDictAccessorStorage *storage,
 void accessor_tombstones_inc(AtomicDict *self, AtomicDictAccessorStorage *storage, int32_t inc);
 
 int lock_accessor_storage_or_help_resize(AtomicDict* self, AtomicDictAccessorStorage *storage, AtomicDictMeta *meta);
+
+void unlock_accessor_storage(AtomicDictAccessorStorage *storage);
 
 /// migrations
 int grow(AtomicDict *self);

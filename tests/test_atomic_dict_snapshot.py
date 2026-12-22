@@ -306,7 +306,37 @@ def test_same_key_race2(operation):
         assert d[key] == 2
 
 
-# not reviewed below
+@pytest.mark.parametrize("operation", ["update", "delete"])
+def test_reentrant_page_dealloc(operation):
+    from .utils import ReraiseThread
+
+    class Value:
+        def __del__(self):
+            d["reentrant"] = True
+
+    def replace():
+        d["key2"] = None
+
+    class Key:
+        def __hash__(self):
+            return 42
+
+        def __eq__(self, other):
+            thread = ReraiseThread(target=replace)
+            thread.start()
+            thread.join()
+            return True
+
+    d = AtomicDict({Key(): 0, "key2": Value()})
+    d.snapshot()
+    if operation == "update":
+        assert d.compare_and_set(Key(), 0, 1)
+    else:
+        del d[Key()]
+    assert d["reentrant"] is True
+
+
+# below are not reviewed yet
 def test_reader_can_finish_on_retired_page_after_snapshot_is_released():
     from threading import Event
 

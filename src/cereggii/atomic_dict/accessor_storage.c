@@ -201,5 +201,17 @@ lock_accessor_storage_or_help_resize(AtomicDict *self, AtomicDictAccessorStorage
         }
         PyMutex_Lock(&storage->self_mutex);
     }
-    return maybe_help_resize(self, meta, &storage->self_mutex);
+    if (maybe_help_resize(self, meta, &storage->self_mutex))
+        return 1;
+    else {
+        begin_defer_page_dealloc();
+        return 0;
+    }
+}
+
+void
+unlock_accessor_storage(AtomicDictAccessorStorage *storage)
+{
+    PyMutex_Unlock(&storage->self_mutex);
+    end_defer_page_dealloc();
 }

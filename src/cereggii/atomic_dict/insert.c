@@ -247,11 +247,11 @@ AtomicDict_CompareAndSet(AtomicDict *self, PyObject *key, PyObject *expected, Py
     if (expected == NOT_FOUND || expected == ANY) {
         int got_entry = get_empty_entry(self, meta, &storage->reservation_buffer, &entry_loc, hash);
         if (got_entry == -1) {
-            PyMutex_Unlock(&storage->self_mutex);
+            unlock_accessor_storage(storage);
             goto fail;
         }
         if (got_entry == 0) {  // => must grow
-            PyMutex_Unlock(&storage->self_mutex);
+            unlock_accessor_storage(storage);
             resized = grow(self);
 
             if (resized < 0)
@@ -298,7 +298,9 @@ AtomicDict_CompareAndSet(AtomicDict *self, PyObject *key, PyObject *expected, Py
             inserted_increased_significantly = 1;
         }
     }
-    PyMutex_Unlock(&storage->self_mutex);
+    // Cache the size, because `unlock_accessor_storage` can run arbitrary user code, that can resize the dict.
+    const int64_t size_of_meta = SIZE_OF(meta);
+    unlock_accessor_storage(storage);
 
     if (result == NULL && !must_grow)
         goto fail;
@@ -307,7 +309,7 @@ AtomicDict_CompareAndSet(AtomicDict *self, PyObject *key, PyObject *expected, Py
     if (inserted_increased_significantly) {
         // calling approx_inserted frequently creates contention,
         // even if it doesn't use atomic operations.
-        max_fill_ratio_approx_reached = approx_inserted(self) >= SIZE_OF(meta) * 2 / 3;
+        max_fill_ratio_approx_reached = approx_inserted(self) >= size_of_meta * 2 / 3;
     }
     if (must_grow || max_fill_ratio_approx_reached) {
         resized = grow(self);
