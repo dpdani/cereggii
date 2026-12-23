@@ -18,46 +18,58 @@ AtomicDict_FastIter(AtomicDict *self, PyObject *args, PyObject *kwargs)
 
     char *kw_list[] = {"partitions", "this_partition", NULL};
     if (!PyArg_ParseTupleAndKeywords(args, kwargs, "|ii", kw_list, &partitions, &this_partition))
-        goto fail_parse;
+        return NULL;
 
     if (partitions <= 0) {
         PyErr_SetString(PyExc_ValueError, "partitions <= 0");
-        goto fail_parse;
+        return NULL;
     }
     if (this_partition < 0 || this_partition >= partitions) {
         PyErr_SetString(PyExc_ValueError, "this_partition not in range(partitions)");
-        goto fail_parse;
+        return NULL;
     }
 
-    AtomicDictFastIterator *iter = NULL;
-    Py_INCREF(self);
-
-    iter = PyObject_New(AtomicDictFastIterator, &AtomicDictFastIterator_Type);
+    PyTypeObject *type = &AtomicDictFastIterator_Type;
+    AtomicDictFastIterator *iter = (AtomicDictFastIterator *) type->tp_alloc(type, 0);
     if (iter == NULL)
-        goto fail;
-    iter->meta = NULL;
+        return NULL;
+
+    iter->dict = NULL;
     iter->meta = (AtomicDictMeta *) AtomicRef_Get(self->metadata);
-    if (iter->meta == NULL)
-        goto fail;
-    iter->dict = self;
-    iter->position = this_partition * ATOMIC_DICT_ENTRIES_IN_PAGE;
+    if (iter->meta == NULL) {
+        Py_DECREF(iter);
+        return NULL;
+    }
+    iter->dict = (AtomicDict *) Py_NewRef(self);
+    iter->position = (uint64_t) this_partition * ATOMIC_DICT_ENTRIES_IN_PAGE;
     iter->partitions = partitions;
 
     return (PyObject *) iter;
+}
 
-    fail:
-    Py_XDECREF(iter);
-    Py_DECREF(self);
-    fail_parse:
-    return NULL;
+int
+AtomicDictFastIterator_traverse(PyObject *op, visitproc visit, void *arg)
+{
+    AtomicDictFastIterator *self = (AtomicDictFastIterator *) op;
+    Py_VISIT(self->dict);
+    Py_VISIT(self->meta);
+    return 0;
+}
+
+int
+AtomicDictFastIterator_clear(PyObject *op)
+{
+    AtomicDictFastIterator *self = (AtomicDictFastIterator *) op;
+    Py_CLEAR(self->meta);
+    Py_CLEAR(self->dict);
+    return 0;
 }
 
 void
 AtomicDictFastIterator_dealloc(AtomicDictFastIterator *self)
 {
-    Py_CLEAR(self->dict);
-    Py_CLEAR(self->meta);
-
+    PyObject_GC_UnTrack(self);
+    AtomicDictFastIterator_clear((PyObject *) self);
     Py_TYPE(self)->tp_free((PyObject *) self);
 }
 
@@ -65,6 +77,28 @@ PyObject *AtomicDictFastIterator_GetIter(AtomicDictFastIterator *self)
 {
     Py_INCREF(self);
     return (PyObject *) self;
+}
+
+static PyObject *
+yield_tuple(PyObject *key, PyObject *value)
+{
+    PyObject *pair = PyTuple_New(2);
+    if (pair == NULL) {
+        Py_DECREF(key);
+        Py_DECREF(value);
+        return NULL;
+    }
+    PyTuple_SET_ITEM(pair, 0, key);
+    PyTuple_SET_ITEM(pair, 1, value);
+    return pair;
+}
+
+static PyObject *
+stop_iteration(AtomicDictFastIterator *self)
+{
+    self->position = UINT64_MAX;  // later calls to next(self) must raise StopIteration
+    PyErr_SetNone(PyExc_StopIteration);
+    return NULL;
 }
 
 PyObject *
@@ -75,25 +109,34 @@ AtomicDictFastIterator_Next(AtomicDictFastIterator *self)
     };
 
     AtomicDictMeta *meta = self->meta;
+    if (meta == NULL)
+        return stop_iteration(self);
+
     int64_t gap = atomic_load_explicit((_Atomic (int64_t) *) &meta->greatest_allocated_page, memory_order_acquire);
     if (gap < 0) {
-        PyErr_SetNone(PyExc_StopIteration);
-        return NULL;
+        return stop_iteration(self);
     }
 
     while (entry.value == NULL) {
         if (page_of(self->position) > (uint64_t) gap) {
-            PyErr_SetNone(PyExc_StopIteration);
-            return NULL;
+            return stop_iteration(self);
         }
 
         entry_p = get_entry_at(self->position, self->meta);
         read_entry(entry_p, &entry);
+        if (entry.value != NULL && !(entry.flags & ENTRY_FLAGS_INSERTED)) {
+            // need to check that the insertion has linearized
+            AtomicDictSearchResult result;
+            lookup_entry(meta, self->position, entry.hash, &result);
+            if (!result.found) {
+                entry.value = NULL;
+            }
+        }
 
         if (((self->position + 1) & (ATOMIC_DICT_ENTRIES_IN_PAGE - 1)) == 0) {
             self->position =
                 (self->position & ~(ATOMIC_DICT_ENTRIES_IN_PAGE - 1))
-                + self->partitions * ATOMIC_DICT_ENTRIES_IN_PAGE;
+                + ((uint64_t) self->partitions) * ATOMIC_DICT_ENTRIES_IN_PAGE;
         }
         else {
             self->position++;
@@ -113,7 +156,7 @@ AtomicDictFastIterator_Next(AtomicDictFastIterator *self)
         Py_DECREF(entry.value);
         goto concurrent_usage_detected;
     }
-    return Py_BuildValue("(NN)", entry.key, entry.value);
+    return yield_tuple(entry.key, entry.value);
     concurrent_usage_detected:
     PyErr_SetString(Cereggii_ConcurrentUsageDetected, "please see https://dpdani.github.io/cereggii/api/AtomicDict/#cereggii._cereggii.AtomicDict.fast_iter");
     return NULL;

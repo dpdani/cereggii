@@ -134,6 +134,9 @@ expected_insert_or_update(AtomicDictMeta *meta, PyObject *key, Py_hash_t hash,
 
             if (!done)
                 continue;  // don't increase distance
+            _Atomic(uint8_t) *flags_p = (_Atomic(uint8_t) *)&entry_loc->entry->flags;
+            uint8_t flags = atomic_load_explicit(flags_p, memory_order_relaxed);
+            atomic_store_explicit(flags_p, flags | ENTRY_FLAGS_INSERTED, memory_order_release);
         } else if (is_tombstone(&node)) {
             // pass
         } else if (!check_tag(hash, node, meta)) {

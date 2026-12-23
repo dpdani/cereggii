@@ -249,7 +249,7 @@ AtomicDict_init(AtomicDict *self, PyObject *args, PyObject *kwargs)
             AtomicDictEntry *entry = get_entry_at(self->len, meta);
             _Py_SetWeakrefAndIncref(key);
             _Py_SetWeakrefAndIncref(value);
-            entry->flags = ENTRY_FLAGS_RESERVED;
+            entry->flags = ENTRY_FLAGS_RESERVED | ENTRY_FLAGS_INSERTED;
             entry->hash = hash;
             assert(key != NULL);
             entry->key = key;
