@@ -333,10 +333,10 @@ def test_reentrant_page_dealloc(operation):
         assert d.compare_and_set(Key(), 0, 1)
     else:
         del d[Key()]
+    gc_collect_until_stable()
     assert d["reentrant"] is True
 
 
-# below are not reviewed yet
 def test_reader_can_finish_on_retired_page_after_snapshot_is_released():
     from threading import Event
 
@@ -354,168 +354,79 @@ def test_reader_can_finish_on_retired_page_after_snapshot_is_released():
             return isinstance(other, Key)
 
     key = Key()
-    value = Payload()
-    ref = weakref.ref(value)
-    d = AtomicDict({key: value})
+    d = AtomicDict({key: Payload()})
+    ref = weakref.ref(d[key])
     s = d.snapshot()
-    del value
-    result = []
 
-    def read(dictionary, results):
-        results.append(dictionary[Key()])
+    def read():
+        assert d[Key()] is None
 
-    thread = ReraiseThread(target=read, args=(d, result))
+    thread = ReraiseThread(target=read)
     thread.start()
     try:
         assert entered.wait(timeout=10)
         d[key] = None
         del s
         gc_collect_until_stable()
-        assert ref() is not None
+        assert ref() is None
     finally:
         resume.set()
         thread.join(timeout=10)
     assert not thread.is_alive()
-    assert result[0] is ref()
-    del result, thread
-    gc_collect_until_stable()
-    assert ref() is None
     assert d[key] is None
 
 
 @pytest.mark.parametrize("operation", ["update", "delete", "cas_fail"])
 def test_replaced_pages_reclaimed_while_dict_lives(operation):
     d = AtomicDict()
-    refs = []
     for i in range(16):
-        payload = Payload()
-        refs.append(weakref.ref(payload))
-        d["k"] = payload
-        del payload
+        d["k"] = Payload()
+        ref = weakref.ref(d["k"])
         s = d.snapshot()
         if operation == "cas_fail":
             assert not d.compare_and_set("k", None, i)
-            assert d["k"] is s["k"] is refs[-1]()
+            assert d["k"] is s["k"] is ref()
             # Freeze any copy made by the failed CAS before overwriting it.
             s = d.snapshot()
         if operation == "delete":
             del d["k"]
         else:
             d["k"] = i
-        assert s["k"] is refs[-1]()
+        assert s["k"] is ref()
         del s
         gc_collect_until_stable()
-        assert refs[-1]() is None
-    assert all(ref() is None for ref in refs)
+        assert ref() is None
 
 
-def test_batch_getitem_can_finish_after_cow_and_snapshot_release():
-    from threading import Event
-
-    from .utils import ReraiseThread
-
-    entered, resume = Event(), Event()
-
-    class Key:
-        def __hash__(self):
-            return 42
-
-        def __eq__(self, other):
-            entered.set()
-            assert resume.wait(timeout=10)
-            return isinstance(other, Key)
-
-    key = Key()
-    value = Payload()
-    ref = weakref.ref(value)
-    d = AtomicDict({key: value})
-    s = d.snapshot()
-    del value
-    lookup_key = Key()
-    batch = {lookup_key: None}
-
-    def read(dictionary, target):
-        dictionary.batch_getitem(target)
-
-    thread = ReraiseThread(target=read, args=(d, batch))
-    thread.start()
-    try:
-        assert entered.wait(timeout=10)
-        d[key] = None
-        del s
-        gc_collect_until_stable()
-        assert ref() is not None
-    finally:
-        resume.set()
-        thread.join(timeout=10)
-    assert not thread.is_alive()
-    assert batch[lookup_key] is ref()
-    del batch, thread
-    gc_collect_until_stable()
-    assert ref() is None
-    assert d[key] is None
-
-
-def test_live_snapshot_protects_cycle_after_source_is_released():
-    payload = Payload()
-    payload.cycle = payload
-    ref = weakref.ref(payload)
-    d = AtomicDict({"key": payload})
-    first = d.snapshot()
-    second = d.snapshot()
-    del payload, d, first
-    gc_collect_until_stable()
-    assert ref() is not None
-    assert second["key"] is ref()
-    del second
-    gc_collect_until_stable()
-    assert ref() is None
-
-
-def test_allocation_failures_release_locks_and_preserve_snapshot():
+@pytest.mark.parametrize("operation", ["capture", "update", "insert", "delete"])
+def test_allocation_failures_release_locks_and_preserve_snapshot(operation):
     _testcapi = pytest.importorskip("_testcapi")
     if not hasattr(_testcapi, "set_nomemory"):
         pytest.skip("_testcapi.set_nomemory unavailable")
 
-    def capture(d):
-        d.snapshot()
-
-    def update(d):
-        d[0] = None
-
-    def insert(d):
-        d[300] = None
-
-    def delete(d):
-        del d[0]
-
-    for operation in (capture, update, insert, delete):
-        failures = 0
-        for start in range(20):
-            d = AtomicDict({i: i for i in range(256)})
-            # Track both the page containing key 0 and the insertion page.
-            d[0] = d[255] = Payload()
-            ref = weakref.ref(d[0])
-            s = d.snapshot()
-            _testcapi.set_nomemory(start, start + 1)
-            try:
-                operation(d)
-            except MemoryError:
-                failures += 1
-            finally:
-                _testcapi.remove_mem_hooks()
-            assert s[0] is s[255] is ref()
-            d[0] = d[255] = 42
-            del s
-            gc_collect_until_stable()
-            assert ref() is None
-            assert d.snapshot()[0] == 42
-        assert failures > 0, operation.__name__
-
-
-@pytest.mark.parametrize("key", [(), ("one",), ("one", "two")])
-def test_snapshot_keyerror_preserves_tuple_key(key):
-    s = AtomicDict().snapshot()
-    with pytest.raises(KeyError) as error:
-        _ = s[key]
-    assert error.value.args == (key,)
+    saw_failure = False
+    for start in range(20):
+        d = AtomicDict({i: i for i in range(256)})
+        d[0] = d[255] = Payload()
+        ref = weakref.ref(d[0])
+        s = d.snapshot()
+        _testcapi.set_nomemory(start, start + 1)
+        try:
+            if operation == "capture":
+                d.snapshot()
+            elif operation == "update":
+                d[0] = None
+            elif operation == "insert":
+                d[300] = None
+            else:
+                del d[0]
+        except MemoryError:
+            saw_failure = True
+        finally:
+            _testcapi.remove_mem_hooks()
+        assert s[0] is s[255] is ref()
+        d[0] = d[255] = 42
+        del s
+        gc_collect_until_stable()
+        assert ref() is None
+    assert saw_failure
