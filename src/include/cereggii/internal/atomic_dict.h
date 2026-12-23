@@ -23,7 +23,7 @@ typedef struct AtomicDictEntry {
 } AtomicDictEntry;
 
 #define ENTRY_FLAGS_RESERVED    128
-// #define ENTRY_FLAGS_?         64
+#define ENTRY_FLAGS_INSERTED     64
 // #define ENTRY_FLAGS_?         32
 // #define ENTRY_FLAGS_?         16
 // #define ENTRY_FLAGS_?          8
@@ -270,6 +270,10 @@ struct AtomicDictFastIterator {
 };
 
 extern PyTypeObject AtomicDictFastIterator_Type;
+
+int AtomicDictFastIterator_traverse(PyObject *op, visitproc visit, void *arg);
+
+int AtomicDictFastIterator_clear(PyObject *op);
 
 void AtomicDictFastIterator_dealloc(AtomicDictFastIterator *self);
 

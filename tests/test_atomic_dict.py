@@ -48,6 +48,10 @@ class HostileKey:
             return NotImplemented
         return self.value == other.value
 
+    def __repr__(self) -> str:
+        return (f"<{self.__class__.__qualname__}({self.value}, "
+                f"hash={self.hash_value})>")
+
 
 def test_init():
     AtomicDict()
@@ -538,6 +542,45 @@ def test_fast_iterator_keeps_dictionary_and_generation_alive():
     with pytest.raises(StopIteration):
         next(iterator)
     del iterator
+    gc_collect_until_stable()
+    assert reference() is None
+
+
+def test_fast_iter_cannot_be_manually_created():
+    d = AtomicDict()
+    AtomicDictFastIter = type(d.fast_iter())
+    with pytest.raises(TypeError):
+        AtomicDictFastIter()
+
+
+def test_fast_iter_does_not_yield_partial_entries():
+    d = AtomicDict()
+    items = []
+
+    class Key(HostileKey):
+        __hash__ = HostileKey.__hash__
+        def __eq__(self, other):
+            eq = super().__eq__(other)
+            items[:] = [i for i in d.fast_iter()]
+            return eq
+
+    d[Key(1)] = "ciao"
+    d[Key(2)] = "ciao"
+    assert len(items) == 1
+    key, _ = items[0]
+    assert key.value == 1
+
+
+def test_fast_iter_cycle_is_collectable():
+    d = AtomicDict()
+    reference = weakref.ref(d)
+    d["iterator"] = d.fast_iter()
+
+    # grow the dict, with the iter still pointing to the old metadata
+    for i in range(500):
+        d[i] = i
+
+    del d
     gc_collect_until_stable()
     assert reference() is None
 
