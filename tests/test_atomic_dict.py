@@ -49,8 +49,7 @@ class HostileKey:
         return self.value == other.value
 
     def __repr__(self) -> str:
-        return (f"<{self.__class__.__qualname__}({self.value}, "
-                f"hash={self.hash_value})>")
+        return f"<{self.__class__.__qualname__}({self.value}, hash={self.hash_value})>"
 
 
 def test_init():
@@ -559,6 +558,7 @@ def test_fast_iter_does_not_yield_partial_entries():
 
     class Key(HostileKey):
         __hash__ = HostileKey.__hash__
+
         def __eq__(self, other):
             eq = super().__eq__(other)
             items[:] = [i for i in d.fast_iter()]
