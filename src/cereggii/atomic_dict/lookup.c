@@ -54,6 +54,12 @@ lookup(AtomicDictMeta *meta, PyObject *key, Py_hash_t hash,
             if (cmp == 0) {
                 continue;
             }
+            result->entry_p = get_entry_at(result->node.index, meta);
+            result->entry.value = atomic_load_explicit(
+                (_Atomic(PyObject *) *) &result->entry_p->value, memory_order_acquire);
+            if (result->entry.value == NULL) {
+                goto not_found;
+            }
             goto found;
         }
     }

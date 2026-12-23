@@ -173,11 +173,18 @@ _PyObject_SetMaybeWeakref(PyObject *op)
     }
 }
 
+PyAPI_FUNC(void) _PyObject_XDecRefDelayed(PyObject *obj);
+
 #else
 
 static inline void
 _PyObject_SetMaybeWeakref(PyObject *Py_UNUSED(op)) {}
 
+static inline void
+_PyObject_XDecRefDelayed(PyObject *obj)
+{
+    Py_XDECREF(obj);
+}
 
 #endif
 

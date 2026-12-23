@@ -345,7 +345,7 @@ copy_page(AtomicDictMeta *meta, AtomicDictPage *page, uint64_t page_ix)
         return expected;
     } else {
         // publish success
-        Py_DECREF(page);
+        _PyObject_XDecRefDelayed((PyObject *) page);
         return copy;
     }
 }
