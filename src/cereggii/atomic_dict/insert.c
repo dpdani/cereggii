@@ -51,6 +51,9 @@ expected_update_entry(AtomicDictMeta *meta, uint64_t entry_ix,
     }
 
     // expected != NOT_FOUND
+    // delay frozen check until we really need to write to the entry
+    if (!copy_and_get_entry_at(meta, entry_ix, &entry_p, &entry))
+        goto fail;
     do {
         if (entry.value != expected && expected != ANY) {
             *done = 1;
@@ -245,11 +248,11 @@ AtomicDict_CompareAndSet(AtomicDict *self, PyObject *key, PyObject *expected, Py
     if (expected == NOT_FOUND || expected == ANY) {
         int got_entry = get_empty_entry(self, meta, &storage->reservation_buffer, &entry_loc, hash);
         if (got_entry == -1) {
-            PyMutex_Unlock(&storage->self_mutex);
+            free_pending_pages(unlock_accessor_storage(storage));
             goto fail;
         }
         if (got_entry == 0) {  // => must grow
-            PyMutex_Unlock(&storage->self_mutex);
+            free_pending_pages(unlock_accessor_storage(storage));
             resized = grow(self);
 
             if (resized < 0)
@@ -292,10 +295,12 @@ AtomicDict_CompareAndSet(AtomicDict *self, PyObject *key, PyObject *expected, Py
             inserted_increased_significantly = 1;
         }
     }
-    PyMutex_Unlock(&storage->self_mutex);
+    AtomicDictPage *pending = unlock_accessor_storage(storage);
 
-    if (result == NULL && !must_grow)
+    if (result == NULL && !must_grow) {
+        free_pending_pages(pending);
         goto fail;
+    }
 
     int max_fill_ratio_approx_reached = 0;
     if (inserted_increased_significantly) {
@@ -303,6 +308,8 @@ AtomicDict_CompareAndSet(AtomicDict *self, PyObject *key, PyObject *expected, Py
         // even if it doesn't use atomic operations.
         max_fill_ratio_approx_reached = approx_inserted(self) >= SIZE_OF(meta) * 2 / 3;
     }
+    free_pending_pages(pending);
+
     if (must_grow || max_fill_ratio_approx_reached) {
         resized = grow(self);
         if (resized < 0)

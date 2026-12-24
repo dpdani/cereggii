@@ -19,6 +19,16 @@ delete_(AtomicDictMeta *meta, PyObject *key, Py_hash_t hash, AtomicDictSearchRes
         return;
     }
 
+    // delay frozen check until we really need to write to the entry
+    if (!copy_and_get_entry_at(meta, result->node.index, &result->entry_p, &result->entry)) {
+        result->error = 1;
+        return;
+    }
+    if (result->entry.value == NULL) {
+        result->found = 0;
+        return;
+    }
+
     while (!atomic_compare_exchange_strong_explicit(
         (_Atomic(PyObject *) *) &result->entry_p->value,
         &result->entry.value, NULL,
@@ -71,11 +81,11 @@ AtomicDict_DelItem(AtomicDict *self, PyObject *key)
     delete_(meta, key, hash, &result);
 
     if (result.error) {
-        PyMutex_Unlock(&storage->self_mutex);
+        free_pending_pages(unlock_accessor_storage(storage));
         goto fail;
     }
     if (!result.found) {
-        PyMutex_Unlock(&storage->self_mutex);
+        free_pending_pages(unlock_accessor_storage(storage));
         PyObject *error = PyObject_CallOneArg(PyExc_KeyError, key);
         if (error != NULL) {
             PyErr_SetObject(PyExc_KeyError, error);
@@ -85,7 +95,7 @@ AtomicDict_DelItem(AtomicDict *self, PyObject *key)
     }
     accessor_len_inc(self, storage, -1);
     accessor_tombstones_inc(self, storage, 1);
-    PyMutex_Unlock(&storage->self_mutex);
+    free_pending_pages(unlock_accessor_storage(storage));
     Py_DECREF(result.entry.key);
     Py_DECREF(result.entry.value);
 

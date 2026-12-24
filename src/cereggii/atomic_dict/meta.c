@@ -9,6 +9,32 @@
 
 
 AtomicDictMeta *
+AtomicDictMeta_NewBase(void)
+{
+    AtomicDictMeta *meta = PyObject_GC_New(AtomicDictMeta, &AtomicDictMeta_Type);
+    if (meta == NULL)
+        return NULL;
+
+    meta->pages = NULL;
+    meta->greatest_allocated_page = -1;
+
+    meta->log_size = 0;
+    meta->index = NULL;
+
+    meta->new_gen_metadata = NULL;
+    meta->resize_leader = 0;
+    meta->node_to_migrate = 0;
+    meta->participants = NULL;
+    meta->participants_count = 0;
+    meta->new_metadata_ready = NULL;
+    meta->node_migration_done = NULL;
+    meta->resize_done = NULL;
+
+    PyObject_GC_Track(meta);
+    return meta;
+}
+
+AtomicDictMeta *
 AtomicDictMeta_New(uint8_t log_size)
 {
     uint64_t *index = NULL;
@@ -18,20 +44,11 @@ AtomicDictMeta_New(uint8_t log_size)
     if (index == NULL)
         goto fail;
 
-    meta = PyObject_GC_New(AtomicDictMeta, &AtomicDictMeta_Type);
+    meta = AtomicDictMeta_NewBase();
     if (meta == NULL)
         goto fail;
-
-    meta->pages = NULL;
-    meta->greatest_allocated_page = -1;
-
     meta->log_size = log_size;
     meta->index = index;
-
-    meta->new_gen_metadata = NULL;
-    meta->resize_leader = 0;
-    meta->node_to_migrate = 0;
-    meta->participants = NULL;
 
     meta->new_metadata_ready = (AtomicEvent *) PyObject_CallObject((PyObject *) &AtomicEvent_Type, NULL);
     if (meta->new_metadata_ready == NULL)
@@ -43,7 +60,6 @@ AtomicDictMeta_New(uint8_t log_size)
     if (meta->resize_done == NULL)
         goto fail;
 
-    PyObject_GC_Track(meta);
     return meta;
     fail:
     Py_XDECREF(meta);
@@ -127,12 +143,10 @@ AtomicDictMeta_traverse(AtomicDictMeta *self, visitproc visit, void *arg)
 
     if (self->pages == NULL)
         return 0;
-    if (self->new_gen_metadata)
-        return 0;  // don't visit pages which are shared with other metas
 
     int64_t greatest_allocated_page = atomic_load_explicit((_Atomic (int64_t) *) &self->greatest_allocated_page, memory_order_acquire);
     for (int64_t page_i = 0; page_i <= greatest_allocated_page; ++page_i) {
-        AtomicDictPage_traverse(self->pages[page_i], visit, arg);
+        Py_VISIT(self->pages[page_i]);
     }
     return 0;
 }
@@ -141,6 +155,7 @@ int
 AtomicDictMeta_clear(AtomicDictMeta *self)
 {
     int64_t greatest_allocated_page = atomic_load_explicit((_Atomic (int64_t) *) &self->greatest_allocated_page, memory_order_acquire);
+    self->greatest_allocated_page = -1;
     for (int64_t page_i = 0; page_i <= greatest_allocated_page; ++page_i) {
         Py_CLEAR(self->pages[page_i]);
     }

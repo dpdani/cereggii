@@ -5,6 +5,7 @@
 #ifndef CEREGGII_DEV_ATOMIC_DICT_INTERNAL_H
 #define CEREGGII_DEV_ATOMIC_DICT_INTERNAL_H
 
+#include <stdbool.h>
 #include <cereggii/atomic_dict.h>
 #include <cereggii/atomic_event.h>
 #include <cereggii/internal/cereggiiconfig.h>
@@ -71,7 +72,9 @@ typedef struct AtomicDictPaddedEntry {
 typedef struct AtomicDictPage {
     PyObject_HEAD
 
+    struct AtomicDictPage *next_pending;
     // PyObject *iteration;
+    bool frozen;
 
     AtomicDictPaddedEntry entries[ATOMIC_DICT_ENTRIES_IN_PAGE];
 } AtomicDictPage;
@@ -83,6 +86,12 @@ int AtomicDictPage_traverse(AtomicDictPage *self, visitproc visit, void *arg);
 int AtomicDictPage_clear(AtomicDictPage *self);
 
 void AtomicDictPage_dealloc(AtomicDictPage *self);
+
+void begin_defer_page_dealloc(void);
+
+AtomicDictPage *end_defer_page_dealloc(void);
+
+void free_pending_pages(AtomicDictPage *page);
 
 
 /// meta
@@ -122,6 +131,8 @@ extern PyTypeObject AtomicDictMeta_Type;
 
 AtomicDictMeta *AtomicDictMeta_New(uint8_t log_size);
 
+AtomicDictMeta *AtomicDictMeta_NewBase(void);
+
 void meta_clear_index(AtomicDictMeta *meta);
 
 int meta_init_pages(AtomicDictMeta *meta);
@@ -136,7 +147,21 @@ uint64_t position_in_page_of(uint64_t entry_ix);
 
 AtomicDictEntry *get_entry_at(uint64_t ix, AtomicDictMeta *meta);
 
+int copy_and_get_entry_at(AtomicDictMeta *meta, uint64_t entry_ix,
+                          AtomicDictEntry **entry_p, AtomicDictEntry *entry);
+
 void read_entry(AtomicDictEntry *entry_p, AtomicDictEntry *entry);
+
+typedef struct AtomicDictSnapshot {
+    PyObject_HEAD
+    AtomicDictMeta *meta;
+} AtomicDictSnapshot;
+
+extern PyTypeObject AtomicDictSnapshot_Type;
+PyObject *AtomicDictSnapshot_GetItem(AtomicDictSnapshot *self, PyObject *key);
+int AtomicDictSnapshot_traverse(AtomicDictSnapshot *self, visitproc visit, void *arg);
+int AtomicDictSnapshot_clear(AtomicDictSnapshot *self);
+void AtomicDictSnapshot_dealloc(AtomicDictSnapshot *self);
 
 
 /// operations on nodes (see ./node_ops.c)
@@ -236,6 +261,8 @@ void accessor_tombstones_inc(AtomicDict *self, AtomicDictAccessorStorage *storag
 
 int lock_accessor_storage_or_help_resize(AtomicDict* self, AtomicDictAccessorStorage *storage, AtomicDictMeta *meta);
 
+AtomicDictPage *unlock_accessor_storage(AtomicDictAccessorStorage *storage);
+
 /// migrations
 int grow(AtomicDict *self);
 
@@ -293,7 +320,7 @@ typedef struct AtomicDictSearchResult {
 } AtomicDictSearchResult;
 
 void lookup(AtomicDictMeta *meta, PyObject *key, Py_hash_t hash,
-                       AtomicDictSearchResult *result);
+            AtomicDictSearchResult *result);
 
 void lookup_entry(AtomicDictMeta *meta, uint64_t entry_ix, Py_hash_t hash,
                             AtomicDictSearchResult *result);

@@ -2,26 +2,30 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 
+#include <stdint.h>
 #define PY_SSIZE_T_CLEAN
 
 #include <stdatomic.h>
 #include <cereggii/atomic_dict.h>
 #include <cereggii/internal/atomic_dict.h>
+#include <cereggii/internal/py_core.h>
 
 
 AtomicDictPage *
 AtomicDictPage_New(void)
 {
     AtomicDictPage *new = NULL;
-    new = PyObject_New(AtomicDictPage, &AtomicDictPage_Type);
+    new = PyObject_GC_New(AtomicDictPage, &AtomicDictPage_Type);
 
     if (new == NULL)
         return NULL;
 
     cereggii_tsan_ignore_writes_begin();
     memset(new->entries, 0, sizeof(AtomicDictPaddedEntry) * ATOMIC_DICT_ENTRIES_IN_PAGE);
+    new->frozen = false;
     cereggii_tsan_ignore_writes_end();
 
+    PyObject_GC_Track(new);
     return new;
 }
 
@@ -60,11 +64,57 @@ AtomicDictPage_clear(AtomicDictPage *self)
     return 0;
 }
 
-void
-AtomicDictPage_dealloc(AtomicDictPage *self)
+static _Thread_local struct {
+    unsigned int depth;
+    AtomicDictPage *pending;
+} deferred;
+
+static void
+free_page(AtomicDictPage *self)
 {
     AtomicDictPage_clear(self);
     Py_TYPE(self)->tp_free((PyObject *) self);
+}
+
+void
+AtomicDictPage_dealloc(AtomicDictPage *self)
+{
+    PyObject_GC_UnTrack(self);
+    if (deferred.depth) {
+        self->next_pending = deferred.pending;
+        deferred.pending = self;
+    } else {
+        free_page(self);
+    }
+}
+
+void
+begin_defer_page_dealloc(void)
+{
+    deferred.depth++;
+}
+
+AtomicDictPage *
+end_defer_page_dealloc(void)
+{
+    assert(deferred.depth > 0);
+    if (--deferred.depth) // Only free pages after releasing the outermost accessor lock.
+        return NULL;
+
+    AtomicDictPage *page = deferred.pending;
+    deferred.pending = NULL;
+    return page;
+}
+
+void
+free_pending_pages(AtomicDictPage *page)
+{
+    while (page != NULL) {
+        AtomicDictPage *next = page->next_pending;
+        assert(Py_REFCNT(page) == 0);
+        free_page(page);
+        page = next;
+    }
 }
 
 
@@ -79,6 +129,18 @@ atomic_dict_entry_ix_sanity_check(uint64_t entry_ix, AtomicDictMeta *meta)
     return 1;
 }
 
+static inline void
+assert_page_not_frozen(AtomicDictMeta *meta, uint64_t location)
+{
+#ifndef NDEBUG
+    AtomicDictPage *reserved_page = atomic_load_explicit(
+        (_Atomic(AtomicDictPage *) *) &meta->pages[page_of(location)], memory_order_acquire);
+    assert(!atomic_load_explicit((_Atomic(bool) *) &reserved_page->frozen, memory_order_acquire));
+#else
+    (void) meta;
+    (void) location;
+#endif
+}
 
 int
 reserve_entry_in_inserting_page(AtomicDict *self, AtomicDictMeta *meta, AtomicDictReservationBuffer* rb, AtomicDictEntryLoc* entry_loc, Py_hash_t hash, int64_t inserting_page) {
@@ -90,12 +152,15 @@ reserve_entry_in_inserting_page(AtomicDict *self, AtomicDictMeta *meta, AtomicDi
             ->entries[(insert_position + offset) % ATOMIC_DICT_ENTRIES_IN_PAGE]
             .entry);
         if (atomic_load_explicit((_Atomic (uint8_t) *) &entry_loc->entry->flags, memory_order_acquire) == 0) {
+            entry_loc->location =
+                (inserting_page << ATOMIC_DICT_LOG_ENTRIES_IN_PAGE) +
+                ((insert_position + offset) % ATOMIC_DICT_ENTRIES_IN_PAGE);
+            if (!copy_and_get_entry_at(meta, entry_loc->location, &entry_loc->entry, NULL))
+                return -1;
             uint8_t expected = 0;
             if (atomic_compare_exchange_strong_explicit((_Atomic(uint8_t) *) &entry_loc->entry->flags, &expected, ENTRY_FLAGS_RESERVED, memory_order_acq_rel, memory_order_acquire)) {
-                entry_loc->location =
-                    (inserting_page << ATOMIC_DICT_LOG_ENTRIES_IN_PAGE) +
-                    ((insert_position + offset) % ATOMIC_DICT_ENTRIES_IN_PAGE);
                 assert(atomic_dict_entry_ix_sanity_check(entry_loc->location, meta));
+                assert_page_not_frozen(meta, entry_loc->location);
                 reservation_buffer_put(rb, entry_loc->location, self->reservation_buffer_size, meta);
                 reservation_buffer_pop(rb, entry_loc, meta);
                 return 1;
@@ -130,8 +195,9 @@ reserve_entry(AtomicDict *self, AtomicDictMeta *meta, AtomicDictReservationBuffe
     int64_t inserting_page = atomic_load_explicit((_Atomic (int64_t) *) &meta->greatest_allocated_page, memory_order_acquire);
 
     while (1) {
-        if (reserve_entry_in_inserting_page(self, meta, rb, entry_loc, hash, inserting_page)) {
-            return 1;
+        int reserved = reserve_entry_in_inserting_page(self, meta, rb, entry_loc, hash, inserting_page);
+        if (reserved != 0) {
+            return reserved;  // success (1) or CoW failure (-1)
         }
 
         int64_t greatest_allocated_page = atomic_load_explicit((_Atomic (int64_t) *) &meta->greatest_allocated_page, memory_order_acquire);
@@ -159,6 +225,7 @@ reserve_entry(AtomicDict *self, AtomicDictMeta *meta, AtomicDictReservationBuffe
         int64_t new_page = greatest_allocated_page + 1;
         if (atomic_compare_exchange_strong_explicit((_Atomic(AtomicDictPage *) *) &meta->pages[new_page], &expected, page, memory_order_acq_rel, memory_order_acquire)) {
             handle_page_allocated(self, meta, rb, entry_loc, greatest_allocated_page, page, new_page);
+            assert_page_not_frozen(meta, entry_loc->location);
             return 1;
         }
         Py_DECREF(page);
@@ -177,6 +244,13 @@ get_empty_entry(AtomicDict *self, AtomicDictMeta *meta, AtomicDictReservationBuf
         if (reserved < 1) {
             entry_loc->entry = NULL;
             return reserved;
+        }
+    } else {
+        // we got one from buffer, but it may be frozen
+        if (!copy_and_get_entry_at(meta, entry_loc->location, &entry_loc->entry, NULL)) {
+            reservation_buffer_put_back_one(rb);
+            entry_loc->entry = NULL;
+            return -1;
         }
     }
 
@@ -213,6 +287,66 @@ get_entry_at(uint64_t ix, AtomicDictMeta *meta)
             ->entries[position_in_page_of(ix)]
             .entry
     );
+}
+
+static AtomicDictPage *
+copy_page(AtomicDictMeta *meta, AtomicDictPage *page, uint64_t page_ix)
+{
+    // stage1: obj alloc
+    AtomicDictPage *copy = AtomicDictPage_New();
+    if (copy == NULL) {
+        return NULL;
+    }
+
+    // stage2: copy
+    for (int i = 0; i < ATOMIC_DICT_ENTRIES_IN_PAGE; ++i) {
+        AtomicDictEntry *src = &page->entries[i].entry;
+        AtomicDictEntry *dst = &copy->entries[i].entry;
+        dst->flags = src->flags;
+        if (src->value != NULL) {
+            Py_INCREF(src->key);
+            Py_INCREF(src->value);
+            dst->hash = src->hash;
+            dst->key = src->key;
+            dst->value = src->value;
+        }
+    }
+
+    // stage3: publish
+    AtomicDictPage *expected = page;
+    if (!atomic_compare_exchange_strong_explicit(
+            (_Atomic(AtomicDictPage *) *) &meta->pages[page_ix], &expected, copy,
+            memory_order_acq_rel, memory_order_acquire)) {
+        // publish fail, meaning that another thread has published one, we can use this.
+        Py_DECREF(copy);
+        assert(!atomic_load_explicit((_Atomic(bool) *) &expected->frozen, memory_order_acquire));
+        return expected;
+    } else {
+        // publish success
+        _PyObject_XDecRefDelayed((PyObject *) page);
+        return copy;
+    }
+}
+
+int
+copy_and_get_entry_at(AtomicDictMeta *meta, uint64_t entry_ix, AtomicDictEntry **entry_p, AtomicDictEntry *entry)
+{
+    assert(atomic_dict_entry_ix_sanity_check(entry_ix, meta));
+    uint64_t page_ix = page_of(entry_ix);
+    AtomicDictPage *page = atomic_load_explicit((_Atomic (AtomicDictPage *) *) &meta->pages[page_ix], memory_order_acquire);
+    if (atomic_load_explicit((_Atomic(bool) *) &page->frozen, memory_order_relaxed)) {
+        page = copy_page(meta, page, page_ix);
+        if (page == NULL) {
+            return 0;
+        }
+    }
+    // Even if page isn't copied by us here, another writer may have replaced it
+    // since the initial lookup, so we need to read entry again.
+    *entry_p = &page->entries[position_in_page_of(entry_ix)].entry;
+    if (entry != NULL) {
+        read_entry(*entry_p, entry);
+    }
+    return 1;
 }
 
 void

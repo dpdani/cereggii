@@ -567,7 +567,7 @@ AtomicDict_Debug(AtomicDict *self)
     entry_tuple = NULL;
     page_info = NULL;
     for (int64_t i = 0; i <= meta->greatest_allocated_page; i++) {
-        page = meta->pages[i];
+        page = atomic_load_explicit((_Atomic (AtomicDictPage *) *) &meta->pages[i], memory_order_acquire);
         entries = Py_BuildValue("[]");
         if (entries == NULL)
             goto fail;

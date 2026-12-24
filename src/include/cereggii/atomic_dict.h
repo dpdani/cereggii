@@ -99,6 +99,8 @@ Py_ssize_t AtomicDict_Len_impl(AtomicDict *self);
 
 PyObject *AtomicDict_FastIter(AtomicDict *self, PyObject *args, PyObject *kwargs);
 
+PyObject *AtomicDict_Snapshot(AtomicDict *self);
+
 PyObject *AtomicDict_BatchGetItem(AtomicDict *self, PyObject *args, PyObject *kwargs);
 
 PyObject *AtomicDict_GetHandle(AtomicDict *self);

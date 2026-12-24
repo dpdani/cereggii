@@ -1240,9 +1240,13 @@ def test_single_referent_after_resize():
             referent for referent in gc.get_referents(d) if type(referent).__name__ == "_AtomicDictMeta"
         }
         assert len(metadata_generations) == 2
-        payload_owners = sum(
-            any(referent is payload for referent in gc.get_referents(metadata)) for metadata in metadata_generations
-        )
+        pages = {
+            referent
+            for metadata in metadata_generations
+            for referent in gc.get_referents(metadata)
+            if type(referent).__name__ == "_AtomicDictPage"
+        }
+        payload_owners = sum(any(referent is payload for referent in gc.get_referents(page)) for page in pages)
         assert payload_owners == 1
         del payload
         gc.collect()

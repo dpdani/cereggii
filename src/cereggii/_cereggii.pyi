@@ -79,6 +79,11 @@ class ThreadHandle[T](T):
     counter and nullify the performance gains.
     """
 
+class AtomicDictSnapshot[Key, Value]:
+    """An immutable snapshot; obtained through AtomicDict.snapshot()."""
+
+    def __getitem__(self, key: Key) -> Value: ...
+
 class AtomicDict[Key, Value]:
     """
     A lock-free, thread-safe dictionary with atomic operations.
@@ -365,6 +370,17 @@ class AtomicDict[Key, Value]:
             If you need to know the size of an `AtomicDict` while other threads are
             mutating it, calling `approx_len` should be more performant and still
             return a fairly good approximation.
+        """
+
+    def snapshot(self) -> AtomicDictSnapshot[Key, Value]:
+        """
+        Capture an immutable, linearizable snapshot of this dictionary.
+
+        Later changes to this dictionary do not change this snapshot.
+        Keys and values are shared Python objects, not deep copies.
+        The snapshot remains usable after the original dictionary is released.
+
+        only supports `snapshot[key]` for now.
         """
 
     def fast_iter(self, partitions=1, this_partition=0) -> Iterator[tuple[Key, Value]]:
