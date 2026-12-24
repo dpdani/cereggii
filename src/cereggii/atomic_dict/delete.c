@@ -81,11 +81,11 @@ AtomicDict_DelItem(AtomicDict *self, PyObject *key)
     delete_(meta, key, hash, &result);
 
     if (result.error) {
-        unlock_accessor_storage(storage);
+        free_pending_pages(unlock_accessor_storage(storage));
         goto fail;
     }
     if (!result.found) {
-        unlock_accessor_storage(storage);
+        free_pending_pages(unlock_accessor_storage(storage));
         PyObject *error = PyObject_CallOneArg(PyExc_KeyError, key);
         if (error != NULL) {
             PyErr_SetObject(PyExc_KeyError, error);
@@ -95,7 +95,7 @@ AtomicDict_DelItem(AtomicDict *self, PyObject *key)
     }
     accessor_len_inc(self, storage, -1);
     accessor_tombstones_inc(self, storage, 1);
-    unlock_accessor_storage(storage);
+    free_pending_pages(unlock_accessor_storage(storage));
     Py_DECREF(result.entry.key);
     Py_DECREF(result.entry.value);
 

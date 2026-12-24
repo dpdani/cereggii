@@ -89,7 +89,9 @@ void AtomicDictPage_dealloc(AtomicDictPage *self);
 
 void begin_defer_page_dealloc(void);
 
-void end_defer_page_dealloc(void);
+AtomicDictPage *end_defer_page_dealloc(void);
+
+void free_pending_pages(AtomicDictPage *page);
 
 
 /// meta
@@ -263,7 +265,7 @@ void accessor_tombstones_inc(AtomicDict *self, AtomicDictAccessorStorage *storag
 
 int lock_accessor_storage_or_help_resize(AtomicDict* self, AtomicDictAccessorStorage *storage, AtomicDictMeta *meta);
 
-void unlock_accessor_storage(AtomicDictAccessorStorage *storage);
+AtomicDictPage *unlock_accessor_storage(AtomicDictAccessorStorage *storage);
 
 /// migrations
 int grow(AtomicDict *self);

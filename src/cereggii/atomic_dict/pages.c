@@ -95,15 +95,21 @@ begin_defer_page_dealloc(void)
     deferred.depth++;
 }
 
-void
+AtomicDictPage *
 end_defer_page_dealloc(void)
 {
     assert(deferred.depth > 0);
     if (--deferred.depth) // Only free pages after releasing the outermost accessor lock.
-        return;
+        return NULL;
 
     AtomicDictPage *page = deferred.pending;
     deferred.pending = NULL;
+    return page;
+}
+
+void
+free_pending_pages(AtomicDictPage *page)
+{
     while (page != NULL) {
         AtomicDictPage *next = page->next_pending;
         assert(Py_REFCNT(page) == 0);

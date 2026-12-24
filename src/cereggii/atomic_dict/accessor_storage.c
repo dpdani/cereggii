@@ -209,9 +209,9 @@ lock_accessor_storage_or_help_resize(AtomicDict *self, AtomicDictAccessorStorage
     }
 }
 
-void
+AtomicDictPage *
 unlock_accessor_storage(AtomicDictAccessorStorage *storage)
 {
     PyMutex_Unlock(&storage->self_mutex);
-    end_defer_page_dealloc();
+    return end_defer_page_dealloc();
 }
