@@ -145,10 +145,6 @@ uint64_t page_of(uint64_t entry_ix);
 
 uint64_t position_in_page_of(uint64_t entry_ix);
 
-AtomicDictPage *acquire_page(AtomicDictMeta *meta, uint64_t page_ix);
-
-AtomicDictEntry *get_entry_and_page_at(uint64_t ix, AtomicDictMeta *meta, AtomicDictPage **page_out);
-
 AtomicDictEntry *get_entry_at(uint64_t ix, AtomicDictMeta *meta);
 
 int copy_and_get_entry_at(AtomicDictMeta *meta, uint64_t entry_ix,

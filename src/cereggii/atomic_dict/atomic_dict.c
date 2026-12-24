@@ -527,7 +527,6 @@ PyObject *
 AtomicDict_Debug(AtomicDict *self)
 {
     AtomicDictMeta *meta = NULL;
-    AtomicDictPage *page = NULL;
     PyObject *metadata = NULL;
     PyObject *index_nodes = NULL;
     PyObject *pages = NULL;
@@ -563,11 +562,12 @@ AtomicDict_Debug(AtomicDict *self)
     if (pages == NULL)
         goto fail;
 
+    AtomicDictPage *page;
     entries = NULL;
     entry_tuple = NULL;
     page_info = NULL;
     for (int64_t i = 0; i <= meta->greatest_allocated_page; i++) {
-        page = acquire_page(meta, (uint64_t) i);
+        page = atomic_load_explicit((_Atomic (AtomicDictPage *) *) &meta->pages[i], memory_order_acquire);
         entries = Py_BuildValue("[]");
         if (entries == NULL)
             goto fail;
@@ -592,7 +592,6 @@ AtomicDict_Debug(AtomicDict *self)
                 entry_tuple = NULL;
             }
         }
-        Py_CLEAR(page);
 
         page_info = Py_BuildValue("{sO}", "entries\0", entries);
         Py_DECREF(entries);
@@ -616,7 +615,6 @@ AtomicDict_Debug(AtomicDict *self)
 
     fail:
     PyErr_SetString(PyExc_RuntimeError, "unable to get debug info");
-    Py_XDECREF(page);
     Py_XDECREF(meta);
     Py_XDECREF(metadata);
     Py_XDECREF(index_nodes);
