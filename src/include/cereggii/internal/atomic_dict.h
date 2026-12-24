@@ -311,21 +311,14 @@ PyObject *AtomicDictFastIterator_GetIter(AtomicDictFastIterator *self);
 typedef struct AtomicDictSearchResult {
     int error;
     int found;
-    int retry;
     uint64_t position;
     AtomicDictNode node;
     AtomicDictEntry *entry_p;
     AtomicDictEntry entry;
 } AtomicDictSearchResult;
 
-typedef enum {
-    LOOKUP_ACQUIRE_NONE,
-    LOOKUP_ACQUIRE_PAGE,
-    LOOKUP_ACQUIRE_PAGE_AND_VALUE,
-} AtomicDictLookupMode;
-
 void lookup(AtomicDictMeta *meta, PyObject *key, Py_hash_t hash,
-            AtomicDictSearchResult *result, AtomicDictLookupMode mode);
+            AtomicDictSearchResult *result);
 
 void lookup_entry(AtomicDictMeta *meta, uint64_t entry_ix, Py_hash_t hash,
                             AtomicDictSearchResult *result);

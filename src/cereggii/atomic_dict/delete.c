@@ -9,7 +9,7 @@
 void
 delete_(AtomicDictMeta *meta, PyObject *key, Py_hash_t hash, AtomicDictSearchResult *result)
 {
-    lookup(meta, key, hash, result, LOOKUP_ACQUIRE_PAGE);
+    lookup(meta, key, hash, result);
 
     if (result->error) {
         return;

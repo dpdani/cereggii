@@ -79,7 +79,7 @@ AtomicDictSnapshot_GetItem(AtomicDictSnapshot *self, PyObject *key)
     if (hash == -1)
         return NULL;
     AtomicDictSearchResult result;
-    lookup(self->meta, key, hash, &result, LOOKUP_ACQUIRE_NONE);
+    lookup(self->meta, key, hash, &result);
     if (result.error)
         return NULL;
     if (!result.found) {

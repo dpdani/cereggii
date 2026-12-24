@@ -14,7 +14,7 @@
 
 void
 lookup(AtomicDictMeta *meta, PyObject *key, Py_hash_t hash,
-       AtomicDictSearchResult *result, AtomicDictLookupMode mode)
+       AtomicDictSearchResult *result)
 {
     // caller must ensure PyObject_Hash(.) didn't raise an error
     const uint64_t d0 = distance0_of(hash, meta);
@@ -68,33 +68,29 @@ lookup(AtomicDictMeta *meta, PyObject *key, Py_hash_t hash,
     not_found:
     result->error = 0;
     result->found = 0;
-    result->retry = 0;
     result->entry_p = NULL;
     return;
     error:
     result->error = 1;
     return;
     found:
-    if (mode == LOOKUP_ACQUIRE_PAGE_AND_VALUE) {
-        PyObject *val = result->entry.value;
-        if (val == NULL || !_Py_TryIncref(val))
-            goto retry;
-        if (val != atomic_load_explicit(
-                (_Atomic(void *) *) &result->entry_p->value, memory_order_relaxed)) {
-            Py_DECREF(val);
-            goto retry;
-        }
-    }
     result->error = 0;
     result->found = 1;
-    result->retry = 0;
     result->position = (d0 + distance) & ((1 << meta->log_size) - 1);
-    return;
-    retry:
-    result->error = 0;
-    result->found = 0;
-    result->retry = 1;
-    result->entry_p = NULL;
+}
+
+static int
+acquire_value(const AtomicDictSearchResult *result)
+{
+    PyObject *val = result->entry.value;
+    if (val == NULL || !_Py_TryIncref(val))
+        return 0;
+    if (val != atomic_load_explicit(
+            (_Atomic(void *) *) &result->entry_p->value, memory_order_relaxed)) {
+        Py_DECREF(val);
+        return 0;
+    }
+    return 1;
 }
 
 void
@@ -144,10 +140,10 @@ AtomicDict_GetItemOrDefault(AtomicDict *self, PyObject *key, PyObject *default_v
     meta = get_meta(self, storage);
 
     result.entry.value = NULL;
-    lookup(meta, key, hash, &result, LOOKUP_ACQUIRE_PAGE_AND_VALUE);
+    lookup(meta, key, hash, &result);
     if (result.error)
         goto fail;
-    if (result.retry)
+    if (result.found && !acquire_value(&result))
         goto retry;
     if (result.entry_p == NULL) {
         result.entry.value = default_value;
@@ -285,12 +281,12 @@ AtomicDict_BatchGetItem(AtomicDict *self, PyObject *args, PyObject *kwargs)
         lookup_retry:
         result.found = 0;
         result.entry.value = NULL;
-        lookup(meta, key, hash, &result, LOOKUP_ACQUIRE_PAGE_AND_VALUE);
+        lookup(meta, key, hash, &result);
         if (result.error) {
             critical_failed = 1;
             goto end_critical_section;
         }
-        if (result.retry) {
+        if (result.found && !acquire_value(&result)) {
             goto lookup_retry;
         }
 
